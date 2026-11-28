@@ -1,3 +1,4 @@
+import { WEDDING_OBSTACLES } from "@/lib/wedding-obstacles";
 import {
   ArrowDown,
   ArrowRight,
@@ -219,27 +220,7 @@ function SetupWorkspace({ config }: { config: Tables<"game_config"> | null }) {
     }));
   }
 
-  function setObstacleLabel(index: number, value: string) {
-    setDraft((current) => ({
-      ...current,
-      obstacleLabels: current.obstacleLabels.map((label, itemIndex) =>
-        itemIndex === index ? value : label,
-      ),
-    }));
-  }
 
-  function addObstacleLabel() {
-    if (draft.obstacleLabels.length >= 12) return;
-    setDraft((current) => ({ ...current, obstacleLabels: [...current.obstacleLabels, ""] }));
-  }
-
-  function removeObstacleLabel(index: number) {
-    if (draft.obstacleLabels.length <= 6) return;
-    setDraft((current) => ({
-      ...current,
-      obstacleLabels: current.obstacleLabels.filter((_, itemIndex) => itemIndex !== index),
-    }));
-  }
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -433,28 +414,16 @@ function SetupWorkspace({ config }: { config: Tables<"game_config"> | null }) {
         </section>
 
         <section className="rounded-md border border-border bg-card p-5 sm:p-7">
-          <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h2 className="font-display text-2xl font-semibold text-foreground">Obstacle labels</h2>
-              <p className="mt-1 text-sm text-muted-foreground">6–12 wedding-day characters</p>
-            </div>
-            <span className="text-sm font-semibold text-maroon">{draft.obstacleLabels.length} / 12</span>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {draft.obstacleLabels.map((label, index) => (
-              <div key={`obstacle-${index}`} className="flex min-w-0 items-center gap-2">
-                <label htmlFor={`obstacle-${index}`} className="sr-only">Obstacle label {index + 1}</label>
-                <Input id={`obstacle-${index}`} value={label} maxLength={80} onChange={(event) => setObstacleLabel(index, event.target.value)} />
-                <Button type="button" variant="ghost" size="icon" disabled={draft.obstacleLabels.length <= 6} title="Remove obstacle label" aria-label={`Remove obstacle label ${index + 1}`} onClick={() => removeObstacleLabel(index)}>
-                  <Trash2 aria-hidden="true" />
-                </Button>
-              </div>
+          <h2 className="font-display text-2xl font-semibold text-foreground">Obstacles</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Every run includes each of these 10 built-in characters once, in a different order.</p>
+          <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+            {WEDDING_OBSTACLES.map((obstacle) => (
+              <li key={obstacle.label} className="rounded-md border border-border bg-secondary/40 px-3 py-2">
+                <p className="text-sm font-semibold text-maroon">{obstacle.label}</p>
+                <p className="text-xs text-muted-foreground">“{obstacle.hitLine}”</p>
+              </li>
             ))}
-          </div>
-          <Button type="button" variant="outline" className="mt-4" disabled={draft.obstacleLabels.length >= 12} onClick={addObstacleLabel}>
-            <Plus aria-hidden="true" />
-            Add obstacle label
-          </Button>
+          </ul>
         </section>
 
         <div className="flex flex-col-reverse items-stretch justify-between gap-3 pb-8 sm:flex-row sm:items-center">

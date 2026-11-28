@@ -5,7 +5,7 @@ import type {
   PartnerRole,
 } from "@/lib/love-story-types";
 import { COUPLE_QUESTIONS, type CoupleQuestion } from "@/lib/couple-questions";
-import { obstacleKind, obstacleHitLine, type WeddingObstacleKind } from "@/lib/wedding-obstacles";
+import { WEDDING_OBSTACLE_LABELS, obstacleKind, obstacleHitLine, type WeddingObstacleKind } from "@/lib/wedding-obstacles";
 
 export const RUNNER_LOGICAL_WIDTH = 1920;
 export const RUNNER_LOGICAL_HEIGHT = 1080;
@@ -177,10 +177,16 @@ function seededRandom(seed: number) {
 export function createTrack(
   seed: number,
   milestoneCount: number,
-  obstacleLabels: string[],
+  _savedObstacleLabels: string[] = [],
 ): TrackItem[] {
+  // Saved labels are ignored: every run uses the 10 built-in obstacles exactly once, in a seeded order.
   const random = seededRandom(seed);
-  const labels = obstacleLabels.length > 0 ? obstacleLabels : ["Wedding-day twist"];
+  const labels = [...WEDDING_OBSTACLE_LABELS];
+  for (let i = labels.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [labels[i], labels[j]] = [labels[j] ?? "", labels[i] ?? ""];
+  }
+  let nextObstacle = 0;
   const safeMilestoneCount = Math.max(0, milestoneCount);
   const gateProgress = Array.from(
     { length: safeMilestoneCount },
@@ -200,6 +206,7 @@ export function createTrack(
     }
     const previous = obstacleAt[obstacleAt.length - 1];
     if (previous !== undefined) value = Math.max(value, previous + 3.6);
+    while (blocked(value) && value < 97) value += 0.1;
     obstacleAt.push(Math.min(97, value));
   }
 
@@ -210,6 +217,19 @@ export function createTrack(
     const mid = a + (b - a) * (0.4 + random() * 0.2);
     if (random() < 0.6 && mid - a >= 3.6 && b - mid >= 3.6 && !blocked(mid)) placements.push({ progress: mid, obstacle: false });
   }
+  if (placements.length === obstacleAt.length) {
+    // Always keep at least one collectible between obstacles.
+    for (let gap = 0; gap < obstacleAt.length - 1; gap += 1) {
+      const from = (obstacleAt[gap] ?? 0) + 3.6;
+      const to = (obstacleAt[gap + 1] ?? 0) - 3.6;
+      let spot: number | null = null;
+      for (let value = from; value <= to && spot === null; value += 0.2) if (!blocked(value)) spot = value;
+      if (spot !== null) {
+        placements.push({ progress: spot, obstacle: false });
+        break;
+      }
+    }
+  }
   placements.sort((x, y) => x.progress - y.progress);
 
   const items: TrackItem[] = [];
@@ -218,7 +238,7 @@ export function createTrack(
     const kind: TrackItemKind = placement.obstacle ? "obstacle" : roll < 0.3 ? "heart" : roll < 0.5 ? "flower" : roll < 0.65 ? "laddoo" : roll < 0.78 ? "petals" : roll < 0.9 ? "ring" : "dhol";
     const label =
       kind === "obstacle"
-        ? (labels[Math.floor(random() * labels.length)] ?? labels[0] ?? "Wedding-day twist")
+        ? (labels[nextObstacle++ % labels.length] ?? "Angry Fufa")
         : kind === "heart"
           ? "Love heart"
           : kind === "dhol"

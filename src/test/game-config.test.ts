@@ -37,8 +37,8 @@ describe("game configuration limits", () => {
     expect(gameConfigSchema.safeParse(validConfig(9, 8)).success).toBe(false);
   });
 
-  it("accepts the six default obstacles through twelve custom labels", () => {
-    expect(createSampleGameConfig().obstacleLabels).toEqual(["Angry Fufa", "Gossip Aunties", "Selfie-Stick Cousin", "DJ Speaker Blast", "Halwai Jalebi Plate", "Dancing Uncle"]);
+  it("ships the ten built-in obstacles and still validates 6 to 12 labels", () => {
+    expect(createSampleGameConfig().obstacleLabels).toEqual(["Angry Fufa", "Gossip Aunties", "Selfie-Stick Cousin", "DJ Speaker Blast", "Halwai Jalebi Plate", "Dancing Uncle", "Over-eager Photographer", "Mehendi Artist", "Gol Gappa Stall", "Joota Chupai Sisters"]);
     expect(gameConfigSchema.safeParse(validConfig(4, 6)).success).toBe(true);
     expect(gameConfigSchema.safeParse(validConfig(4, 12)).success).toBe(true);
     expect(gameConfigSchema.safeParse(validConfig(4, 5)).success).toBe(false);

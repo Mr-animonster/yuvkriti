@@ -51,7 +51,7 @@ export function drawWeddingObstacle(ctx: CanvasRenderingContext2D, kind: Wedding
     for (let i = 0; i < 3; i++) ellipse(cx, -88 + i * 16, 2.5, 2.5, p.gold);
   };
   // Soft contact shadow gives each figure the same ground anchor as the couple.
-  ctx.globalAlpha = 0.18; ellipse(0, -2, kind === 1 ? 61 : 43, 7, p.maroon); ctx.globalAlpha = 1;
+  ctx.globalAlpha = 0.18; ellipse(0, -2, kind === 1 || kind === 9 ? 61 : kind === 8 ? 56 : 43, 7, p.maroon); ctx.globalAlpha = 1;
   if (kind === 0) {
     body(0, p.cream, true); ellipse(0, -145, 25, 15, p.maroon); face(0, -131, true);
     line([-10, -139, -19, -143], p.maroon, 3); line([10, -139, 19, -143], p.maroon, 3);
@@ -110,6 +110,47 @@ export function drawWeddingObstacle(ctx: CanvasRenderingContext2D, kind: Wedding
         if (step === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       } ctx.stroke();
     }
+  } else if (kind === 6) {
+    // Over-eager photographer with a big flash camera.
+    body(0, p.maroon); ellipse(0, -146, 24, 11, p.foreground); face(0, -131);
+    line([-22, -95, -8, -122], p.skin, 10); line([22, -95, 8, -122], p.skin, 10);
+    ctx.fillStyle = p.foreground; ctx.strokeStyle = p.gold; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.roundRect(-30, -140, 60, 38, 6); ctx.fill(); ctx.stroke();
+    ellipse(0, -121, 13, 13, p.gold); ellipse(0, -121, 8, 8, p.foreground);
+    ctx.fillStyle = p.cream; ctx.fillRect(-22, -160, 22, 18);
+    const flash = (time / 700) % 1 < 0.12;
+    if (flash) { ctx.globalAlpha = 0.75; ellipse(-11, -152, 40, 40, p.cream); ctx.globalAlpha = 1; }
+  } else if (kind === 7) {
+    // Mehendi artist holding a cone, with a bowl of mehendi at her feet.
+    body(0, p.marigold); ellipse(0, -134, 26, 29, p.maroon); face(0, -129); ellipse(0, -140, 2, 2, p.brideRed);
+    line([22, -95, 44, -112], p.skin, 9);
+    ctx.fillStyle = "#4f6b2a"; ctx.beginPath(); ctx.moveTo(40, -122); ctx.lineTo(66, -104); ctx.lineTo(50, -100); ctx.closePath(); ctx.fill();
+    line([-22, -94, -36, -60], p.skin, 9);
+    ellipse(-48, -10, 22, 8, p.gold); ellipse(-48, -14, 18, 5, "#4f6b2a");
+    ctx.strokeStyle = p.maroon; ctx.lineWidth = 1.6;
+    for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(-18 + i * 18, -60, 4, 0, Math.PI * 2); ctx.stroke(); }
+  } else if (kind === 8) {
+    // Gol gappa stall with a stack of puris.
+    ctx.fillStyle = p.maroon; ctx.strokeStyle = p.gold; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.roundRect(-52, -78, 104, 72, 8); ctx.fill(); ctx.stroke();
+    line([-46, -78, -46, -150], p.gold, 5); line([46, -78, 46, -150], p.gold, 5);
+    for (let i = 0; i < 6; i++) { ctx.fillStyle = i % 2 ? p.marigold : p.brideRed; ctx.beginPath(); ctx.moveTo(-56 + i * 18.7, -150); ctx.lineTo(-37 + i * 18.7, -150); ctx.lineTo(-46 + i * 18.7, -134); ctx.closePath(); ctx.fill(); }
+    ctx.fillStyle = p.cream; ctx.font = 'bold 13px "DM Sans", sans-serif'; ctx.textAlign = "center"; ctx.fillText("GOL GAPPA", 0, -40);
+    const bounce = Math.sin(time / 200) * 2;
+    for (const [px, py] of [[-14, -86], [0, -86], [14, -86], [-7, -100], [7, -100], [0, -114]]) {
+      ellipse(px ?? 0, (py ?? 0) + bounce, 9, 8, "#d9a54a"); ellipse(px ?? 0, (py ?? 0) + bounce - 2, 4, 3, "#a87530");
+    }
+  } else if (kind === 9) {
+    // Two sisters hiding the groom's mojari behind their backs.
+    for (const side of [-1, 1]) {
+      const cx = side * 30;
+      body(cx, side === -1 ? p.marigold : p.brideRed);
+      ellipse(cx, -132, 26, 29, p.maroon); face(cx, -128);
+      line([cx - side * 18, -96, cx + side * 30, -70], p.skin, 8);
+      ctx.fillStyle = p.maroon; ctx.strokeStyle = p.gold; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(cx + side * 22, -74); ctx.quadraticCurveTo(cx + side * 46, -84, cx + side * 50, -64); ctx.lineTo(cx + side * 24, -62); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    ctx.fillStyle = p.maroon; ctx.font = 'bold 15px "DM Sans", sans-serif'; ctx.fillText("hehe!", -18, -164);
   } else {
     ctx.translate(0, -Math.abs(Math.sin(time / 180)) * 6);
     body(0, p.marigold); ellipse(0, -148, 27, 12, p.maroon); face(0, -130, true);

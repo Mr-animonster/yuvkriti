@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import type { GameConfigDraft, MilestoneDraft } from "@/lib/love-story-types";
 import type { Tables } from "@/integrations/supabase/types";
-import { WEDDING_OBSTACLES } from "@/lib/wedding-obstacles";
+import { WEDDING_OBSTACLE_LABELS } from "@/lib/wedding-obstacles";
 
 export const LOVE_STORY_MEDIA_BUCKET = "love-story-media";
 
@@ -77,7 +77,7 @@ export function createBlankGameConfig(): GameConfigDraft {
       caption: "",
       year: "",
     })),
-    obstacleLabels: Array.from({ length: 8 }, () => ""),
+    obstacleLabels: [...WEDDING_OBSTACLE_LABELS],
   };
 }
 
@@ -120,7 +120,7 @@ export function createSampleGameConfig(): GameConfigDraft {
         year: "2026",
       },
     ],
-    obstacleLabels: WEDDING_OBSTACLES.map((obstacle) => obstacle.label),
+    obstacleLabels: [...WEDDING_OBSTACLE_LABELS],
   };
 }
 
@@ -141,7 +141,8 @@ export function draftFromGameConfig(record: Tables<"game_config"> | null): GameC
     groomFacePhoto: record.groom_face_photo,
     backgroundMusic: record.background_music ?? "",
     milestones,
-    obstacleLabels: [...record.obstacle_labels],
+    // Old saved labels are ignored; the game always uses the built-in obstacles.
+    obstacleLabels: [...WEDDING_OBSTACLE_LABELS],
   };
 }
 
