@@ -1,6 +1,10 @@
 # Roadmap
 
 ## Current request
+- [x] Extend story cards to 6–7 seconds, holding complete text at least 4.5 seconds before fading.
+- [x] Add five cinematic story scenes before countdown without changing run timing.
+- [x] Add intro phone state, dramatic sound, music ducking, and all host skip methods.
+- [x] Test opening/input rules and verify the story-to-game flow with both phones connected (64 tests pass).
 - [x] Add default wedding instrumental music with host mute/volume and finale fade.
 - [x] Verify playback and exit cleanup in the browser, plus startup/finale lifecycle tests.
 - [x] Slow pacing and extend jumps while keeping practice runs near 1:55 to the finale.

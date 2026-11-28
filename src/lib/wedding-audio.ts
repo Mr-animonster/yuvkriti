@@ -1,8 +1,10 @@
-export type WeddingSoundEffect = "jump" | "collect" | "stumble" | "milestone" | "finale";
+export type WeddingSoundEffect = "jump" | "collect" | "stumble" | "milestone" | "finale" | "dhol" | "shehnai";
 
 export class WeddingAudioEngine {
   private context: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private musicGain: GainNode | null = null;
+  private musicLevel = 1;
   private backgroundAudio: HTMLAudioElement | null = null;
   private instrumentalTimer: number | null = null;
   private fadeTimer: number | null = null;
@@ -23,13 +25,16 @@ export class WeddingAudioEngine {
     master.connect(context.destination);
     this.context = context;
     this.masterGain = master;
+    this.musicGain = context.createGain();
+    this.musicGain.gain.value = this.musicLevel;
+    this.musicGain.connect(master);
     await context.resume();
 
     if (backgroundMusicUrl) {
       const music = new Audio(backgroundMusicUrl);
       music.loop = true;
       music.preload = "auto";
-      music.volume = this.muted ? 0 : this.volume;
+      music.volume = this.muted ? 0 : this.volume * this.musicLevel;
       this.backgroundAudio = music;
       try {
         await music.play();
@@ -52,6 +57,12 @@ export class WeddingAudioEngine {
     this.applyVolume();
   }
 
+  setMusicLevel(level: number) {
+    this.musicLevel = Math.max(0, Math.min(1, level));
+    if (this.context && this.musicGain) this.musicGain.gain.setTargetAtTime(this.musicLevel, this.context.currentTime, 0.15);
+    this.applyVolume();
+  }
+
   fadeOut(durationMs: number) {
     if (this.fadeTimer !== null) window.clearInterval(this.fadeTimer);
     const startedAt = Date.now();
@@ -68,7 +79,22 @@ export class WeddingAudioEngine {
     const output = this.masterGain;
     if (!context || !output || this.muted) return;
 
-    const patterns: Record<WeddingSoundEffect, number[]> = {
+    if (effect === "dhol" || effect === "shehnai") {
+      const tone = context.createOscillator();
+      const gain = context.createGain();
+      const now = context.currentTime;
+      const duration = effect === "dhol" ? 0.5 : 2.2;
+      tone.type = effect === "dhol" ? "sine" : "triangle";
+      tone.frequency.setValueAtTime(effect === "dhol" ? 180 : 392, now);
+      tone.frequency.exponentialRampToValueAtTime(effect === "dhol" ? 45 : 880, now + duration);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.25, now + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      tone.connect(gain); gain.connect(output); tone.start(now); tone.stop(now + duration + 0.03);
+      return;
+    }
+
+    const patterns: Record<Exclude<WeddingSoundEffect, "dhol" | "shehnai">, number[]> = {
       jump: [392, 587],
       collect: [659, 880],
       stumble: [220, 174],
@@ -106,6 +132,7 @@ export class WeddingAudioEngine {
     const context = this.context;
     this.context = null;
     this.masterGain = null;
+    this.musicGain = null;
     if (context && context.state !== "closed") void context.close();
   }
 
@@ -114,12 +141,12 @@ export class WeddingAudioEngine {
     if (gain && this.context) {
       gain.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.context.currentTime, 0.04);
     }
-    if (this.backgroundAudio) this.backgroundAudio.volume = this.muted ? 0 : this.volume;
+    if (this.backgroundAudio) this.backgroundAudio.volume = this.muted ? 0 : this.volume * this.musicLevel;
   }
 
   private startInstrumental() {
     const context = this.context;
-    const output = this.masterGain;
+    const output = this.musicGain;
     if (!context || !output) return;
 
     const drone = context.createOscillator();
@@ -135,7 +162,7 @@ export class WeddingAudioEngine {
       392, 523.25, 587.33, 783.99, 659.25, 587.33, 523.25, 440];
     const playNextNote = () => {
       const activeContext = this.context;
-      const activeOutput = this.masterGain;
+      const activeOutput = this.musicGain;
       if (!activeContext || !activeOutput || this.muted) return;
       const oscillator = activeContext.createOscillator();
       const envelope = activeContext.createGain();

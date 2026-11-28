@@ -1,5 +1,8 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 
+import { INTRO_TOTAL_MS, OpeningSequence, resolveIntroCards } from "@/lib/intro-story";
+import { drawIntroScene, type IntroPose } from "@/components/intro-scene";
+
 import runnerBackground from "@/assets/wedding-runner-background.png";
 import mandapBackground from "@/assets/wedding-mandap-finale.png";
 import type { GameConfigDraft, GameStateMessage, PartnerRole } from "@/lib/love-story-types";
@@ -35,6 +38,7 @@ export interface RunnerCanvasHandle {
   restart: () => void;
   answer: (role: PartnerRole, questionId: string, optionIndex: number | null) => boolean;
   skipQuestion: () => void;
+  skipIntro: () => void;
 }
 
 export interface QuizView {
@@ -79,10 +83,13 @@ interface RunnerCanvasProps {
   onHeartsRefilled: (message: string) => void;
   onSoundEffect: (effect: WeddingSoundEffect) => void;
   onFinale: () => void;
+  onGo?: () => void;
   onQuiz?: (quiz: QuizView | null) => void;
 }
 
 interface CanvasPalette {
+  cinemaBlack: string;
+  cinemaClear: string;
   background: string;
   foreground: string;
   marigold: string;
@@ -111,6 +118,8 @@ interface ConfettiPiece {
 function readPalette(): CanvasPalette {
   const style = getComputedStyle(document.documentElement);
   return {
+    cinemaBlack: style.getPropertyValue("--cinema-black").trim(),
+    cinemaClear: style.getPropertyValue("--cinema-clear").trim(),
     background: style.getPropertyValue("--background").trim(),
     foreground: style.getPropertyValue("--foreground").trim(),
     marigold: style.getPropertyValue("--marigold").trim(),
@@ -551,13 +560,14 @@ function drawCharacter(
   x: number,
   baseY: number,
   reducedEffects: boolean,
+  introPose?: IntroPose,
 ) {
   const jumping = lane.jumpRemainingMs > 0;
   const jumpProgress = jumping ? 1 - lane.jumpRemainingMs / JUMP_DURATION_MS : 0;
   const jumpOffset = getJumpOffset(lane);
   const stumble = lane.stumbleRemainingMs > 0;
   const runTime = lane.animationTimeMs;
-  const swing = Math.sin(runTime * 0.022) * 28;
+  const swing = introPose ? 0 : Math.sin(runTime * 0.022) * 28;
   const bounce = jumping || lane.gateStopped ? 0 : -Math.abs(Math.sin(runTime * 0.022)) * 5;
   const squashX = jumping && jumpProgress > 0.8 ? 1.09 : jumping && jumpProgress < 0.16 ? 0.95 : 1;
   const squashY = jumping && jumpProgress > 0.8 ? 0.92 : jumping && jumpProgress < 0.16 ? 1.07 : 1;
@@ -565,8 +575,10 @@ function drawCharacter(
   if (!jumping && !lane.gateStopped) drawDust(context, x, baseY, runTime, palette, reducedEffects);
 
   context.save();
-  context.translate(x, baseY - jumpOffset);
+  context.translate(x, baseY - jumpOffset + (introPose === "ready" ? 20 : 0));
+  if (introPose === "ready") context.rotate(-0.14);
   context.scale(CHARACTER_SCALE * squashX, CHARACTER_SCALE * squashY);
+  if (introPose === "ready") context.scale(1.06, 0.86);
   if (stumble) context.rotate(Math.sin(runTime * 0.045) * 0.12);
 
   if (role === "bride") {
@@ -787,6 +799,13 @@ function drawCharacter(
     drawGajra(context, 22, -310, palette);
   }
 
+  if (introPose === "prepare") {
+    context.strokeStyle = palette.skin; context.lineWidth = 14; context.lineCap = "round";
+    context.beginPath();
+    if (role === "groom") { context.moveTo(38, -90); context.lineTo(64, -185); context.lineTo(25, -250); }
+    else { context.moveTo(38, -90); context.lineTo(67, -35); context.lineTo(48, -52); }
+    context.stroke();
+  }
   if (stumble) {
     context.font = '700 38px "DM Sans", sans-serif';
     context.fillStyle = palette.marigold;
@@ -1452,22 +1471,22 @@ function drawFinale(
 }
 
 export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(function RunnerCanvas(
-  { roomCode, config, practiceBots, onState, onMilestone, onHeartsRefilled, onSoundEffect, onFinale, onQuiz },
+  { roomCode, config, practiceBots, onState, onMilestone, onHeartsRefilled, onSoundEffect, onFinale, onQuiz, onGo },
   ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const simulationRef = useRef<RunnerSimulation | null>(null);
   const particlesRef = useRef<ConfettiPiece[]>([]);
-  const countdownStartedAtRef = useRef<number | null>(null);
+  const openingRef = useRef<OpeningSequence | null>(null);
   const finaleSentRef = useRef(false);
   const finaleStartedAtRef = useRef<number | null>(null);
   const heartsCollectedRef = useRef(0);
-  const callbackRefs = useRef({ onState, onMilestone, onHeartsRefilled, onSoundEffect, onFinale, onQuiz });
+  const callbackRefs = useRef({ onState, onMilestone, onHeartsRefilled, onSoundEffect, onFinale, onQuiz, onGo });
   const botRef = useRef(practiceBots);
 
   useEffect(() => {
-    callbackRefs.current = { onState, onMilestone, onHeartsRefilled, onSoundEffect, onFinale, onQuiz };
-  }, [onFinale, onHeartsRefilled, onMilestone, onSoundEffect, onState, onQuiz]);
+    callbackRefs.current = { onState, onMilestone, onHeartsRefilled, onSoundEffect, onFinale, onQuiz, onGo };
+  }, [onGo, onFinale, onHeartsRefilled, onMilestone, onSoundEffect, onState, onQuiz]);
 
   useEffect(() => {
     botRef.current = practiceBots;
@@ -1476,8 +1495,15 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
   useImperativeHandle(
     ref,
     () => ({
-      jump: (role) => simulationRef.current?.jump(role),
-      answer: (role, questionId, optionIndex) => simulationRef.current?.answer(role, questionId, optionIndex) ?? false,
+      jump: (role) => {
+        const simulation = simulationRef.current;
+        if (simulation) openingRef.current?.jump(simulation, role, performance.now());
+      },
+      answer: (role, questionId, optionIndex) => {
+        const simulation = simulationRef.current;
+        return simulation ? openingRef.current?.answer(simulation, role, questionId, optionIndex, performance.now()) ?? false : false;
+      },
+      skipIntro: () => openingRef.current?.skip(performance.now()),
       skipQuestion: () => simulationRef.current?.skipQuestion(),
       pause: () => {
         const simulation = simulationRef.current;
@@ -1502,7 +1528,7 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
         if (!simulation) return;
         simulation.restart();
         particlesRef.current.length = 0;
-        countdownStartedAtRef.current = performance.now();
+        openingRef.current = new OpeningSequence(performance.now(), false);
         finaleSentRef.current = false;
         finaleStartedAtRef.current = null;
         heartsCollectedRef.current = 0;
@@ -1532,7 +1558,15 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
       const url = milestone.photoPath ? getPublicMediaUrl(milestone.photoPath) : null;
       return url ? loadImage(url) : null;
     });
-    countdownStartedAtRef.current = null;
+    openingRef.current = null;
+    const introCards = resolveIntroCards(config);
+    const introTransition = document.createElement("canvas");
+    introTransition.width = RUNNER_LOGICAL_WIDTH;
+    introTransition.height = RUNNER_LOGICAL_HEIGHT;
+    const introTransitionContext = introTransition.getContext("2d");
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let lastIntroCard = -1;
+    let goSent = false;
     finaleSentRef.current = false;
     finaleStartedAtRef.current = null;
     heartsCollectedRef.current = 0;
@@ -1560,9 +1594,26 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
         fpsFrames = 0;
       }
 
-      if (countdownStartedAtRef.current === null) countdownStartedAtRef.current = time;
-      const countdownElapsed = time - countdownStartedAtRef.current;
-      const countingDown = countdownElapsed < START_COUNTDOWN_MS;
+      if (!openingRef.current) openingRef.current = new OpeningSequence(time);
+      const opening = openingRef.current;
+      const phase = opening.phase(time);
+      canvas.dataset["opening"] = phase;
+      const inIntro = phase === "intro";
+      const countdownElapsed = opening.countdownElapsed(time);
+      const countingDown = phase === "countdown";
+      if (countingDown && countdownElapsed >= 2_250 && !goSent) {
+        goSent = true;
+        callbackRefs.current.onGo?.();
+      }
+      if (phase === "running" && !goSent) { goSent = true; callbackRefs.current.onGo?.(); }
+      const currentCard = opening.cardAt(time);
+      canvas.dataset["storyCard"] = String(currentCard.index);
+      canvas.dataset["storyElapsed"] = String(Math.floor(currentCard.elapsedMs));
+      if (inIntro && currentCard.index !== lastIntroCard) {
+        lastIntroCard = currentCard.index;
+        callbackRefs.current.onSoundEffect("dhol");
+        if (currentCard.index === introCards.length - 1) callbackRefs.current.onSoundEffect("shehnai");
+      }
       const countdown = countingDown
         ? countdownElapsed < 750
           ? "3"
@@ -1574,10 +1625,8 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
         : null;
 
       simulation.practiceBots = botRef.current;
-      const events = countingDown
-        ? { milestone: null, heartsRefilled: null, finale: false, heartCollected: false, heartRestored: false, flowerCollected: false, dholCollected: false, stumbled: false, blessing: false, cleared: false, question: null, quizResult: null }
-        : simulation.update(delta);
-      if (countingDown) {
+      const events = opening.advance(simulation, time, delta) ?? { milestone: null, heartsRefilled: null, finale: false, heartCollected: false, heartRestored: false, flowerCollected: false, dholCollected: false, stumbled: false, blessing: false, cleared: false, question: null, quizResult: null };
+      if (inIntro || countingDown) {
         simulation.state.bride.jumpRemainingMs = 0;
         simulation.state.groom.jumpRemainingMs = 0;
       }
@@ -1637,7 +1686,12 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
 
       context.setTransform(1, 0, 0, 1, 0, 0);
       context.clearRect(0, 0, RUNNER_LOGICAL_WIDTH, RUNNER_LOGICAL_HEIGHT);
-      if (simulation.state.status === "complete" && finaleStartedAtRef.current !== null) {
+      const introCard = introCards[currentCard.index];
+      if (inIntro && introCard) {
+        drawIntroScene(context, introCard, currentCard.elapsedMs, time - opening.startedAt, backgroundImage, palette,
+          (role, x, y, pose) => drawCharacter(context, role, { ...simulation.state[role], gateStopped: true, animationTimeMs: reducedMotion ? 0 : time }, role === "bride" ? bridePhoto : groomPhoto, palette, x, y, true, pose),
+          (x, y) => drawMandap(context, x, y, palette), reducedMotion);
+      } else if (simulation.state.status === "complete" && finaleStartedAtRef.current !== null) {
         drawFinale(
           context,
           simulation,
@@ -1666,6 +1720,19 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
         reduceEffects,
         countdown,
       );
+      // The merged garden dissolves into the split lanes as the countdown begins.
+      if (countingDown && countdownElapsed < 400 && !reducedMotion) {
+        const lastCard = introCards[introCards.length - 1];
+        if (lastCard && introTransitionContext) {
+          drawIntroScene(introTransitionContext, lastCard, 1200, INTRO_TOTAL_MS, backgroundImage, palette,
+            (role, x, y, pose) => drawCharacter(introTransitionContext, role, { ...simulation.state[role], gateStopped: true, animationTimeMs: time }, role === "bride" ? bridePhoto : groomPhoto, palette, x, y, true, pose),
+            (x, y) => drawMandap(introTransitionContext, x, y, palette), reducedMotion);
+          context.save();
+          context.globalAlpha = 1 - countdownElapsed / 400;
+          context.drawImage(introTransition, 0, 0);
+          context.restore();
+        }
+      }
       if (heartRestoredAt !== null && time - heartRestoredAt < 1_100 && simulation.state.status !== "complete") {
         const p = (time - heartRestoredAt) / 1_100;
         context.save();
@@ -1703,6 +1770,7 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
       height={RUNNER_LOGICAL_HEIGHT}
       className="runner-canvas block h-full w-full"
       role="img"
+      data-opening="true"
       aria-label="Love Story Runner: bride and groom running together through the wedding garden"
     />
   );

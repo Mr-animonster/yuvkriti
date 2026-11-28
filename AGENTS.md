@@ -36,3 +36,4 @@ use the editor.
 - Keep couple questions hardcoded in `src/lib/couple-questions.ts` with quiz timing and scoring in the display simulation; controllers only send answers, so one source decides rewards.
 - Track obstacle plate entry times per simulated lane in a weak map; wall-clock fades then work during countdowns and reset with new lanes without altering gameplay state.
 - Own display music in WeddingAudioEngine, starting on a host gesture and disposing on exit/replay; this keeps uploaded music and the instrumental fallback under the same volume and finale lifecycle.
+- Keep opening content and its input-gating clock in intro-story.ts, separate from the runner budget; the display alone advances the intro, countdown, and gameplay.

@@ -20,6 +20,21 @@ afterEach(() => {
 });
 
 describe("wedding background music", () => {
+  it("ducks only music to 40 percent and restores it at GO while story cues stay audible", async () => {
+    vi.useFakeTimers();
+    const context = mockAudio();
+    const music = new WeddingAudioEngine();
+    music.setMusicLevel(0.4);
+    await music.unlock(null);
+    const musicGain = context.createGain.mock.results[1]?.value;
+    expect(musicGain?.gain.value).toBe(0.4);
+    music.play("dhol");
+    music.play("shehnai");
+    expect(context.createOscillator).toHaveBeenCalledTimes(5);
+    music.setMusicLevel(1);
+    expect(musicGain?.gain.setTargetAtTime).toHaveBeenCalledWith(1, 0, 0.15);
+    music.dispose();
+  });
   it("starts the default melody and drum rhythm without an uploaded song", async () => {
     vi.useFakeTimers();
     const context = mockAudio();

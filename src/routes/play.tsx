@@ -373,6 +373,8 @@ function ControllerRoom({ roomCode, role }: { roomCode: string; role: PartnerRol
 
   const statusMessage = gameState.status === "complete"
     ? gameState.finaleStage === "playAgain" ? "Play again?" : "Finale!"
+    : gameState.status === "intro"
+      ? "Watch the screen: the story is starting"
     : gameState.status === "waiting"
       ? "Get ready"
       : waitingForPartner

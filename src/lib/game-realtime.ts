@@ -61,6 +61,7 @@ export function isGameStateMessage(value: unknown): value is GameStateMessage {
   const isBaseState = (
     message["type"] === "state" &&
     (message["status"] === "waiting" ||
+      message["status"] === "intro" ||
       message["status"] === "playing" ||
       message["status"] === "paused" ||
       message["status"] === "complete") &&

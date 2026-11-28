@@ -19,6 +19,7 @@ import {
   isJumpMessage,
 } from "@/lib/game-realtime";
 import type { GameConfigDraft, GameStateMessage, MilestoneDraft, PartnerRole } from "@/lib/love-story-types";
+import { SHOW_INTRO } from "@/lib/intro-story";
 import { WeddingAudioEngine } from "@/lib/wedding-audio";
 import { MILESTONE_HOLD_MS } from "@/lib/runner-engine";
 
@@ -80,6 +81,7 @@ function DisplayPage() {
   const [singleDevice, setSingleDevice] = useState(false);
   const quizRef = useRef<QuizView | null>(null);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const cornerTapAtRef = useRef<number | null>(null);
   const promptSentForRef = useRef<string | null>(null);
 
   const sendPrompt = useCallback((view: QuizView) => {
@@ -195,6 +197,11 @@ function DisplayPage() {
   const playMilestoneChime = useCallback(() => {
     musicRef.current?.play("milestone");
   }, []);
+  const restoreMusic = useCallback(() => musicRef.current?.setMusicLevel(1), []);
+  const skipStory = useCallback(() => {
+    runnerRef.current?.skipIntro();
+    setHostPanelOpen(false);
+  }, []);
 
   const handleMilestone = useCallback((milestone: MilestoneDraft) => {
     setActiveMilestone(milestone);
@@ -236,6 +243,7 @@ function DisplayPage() {
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
+      if ((event.key === "s" || event.key === "S") && stateRef.current.status === "intro") skipStory();
       if (event.key === "h" || event.key === "H") setHostPanelOpen((open) => !open);
     };
     window.addEventListener("keydown", onKey);
@@ -243,19 +251,20 @@ function DisplayPage() {
       window.removeEventListener("keydown", onKey);
       stopMusic();
     };
-  }, [stopMusic]);
+  }, [stopMusic, skipStory]);
 
   function startGame(withBots = false, onThisDevice = false) {
     if (!withBots && !onThisDevice && !canStartGame(players.bride, players.groom, hostOverride)) return;
     stopMusic();
     const music = new WeddingAudioEngine();
+    music.setMusicLevel(SHOW_INTRO ? 0.4 : 1);
     music.setVolume(musicVolume);
     music.setMuted(musicMuted);
     musicRef.current = music;
     void music.unlock(config.backgroundMusic ? getPublicMediaUrl(config.backgroundMusic) : null).catch(() => undefined);
     setPracticeBots(withBots);
     setSingleDevice(onThisDevice);
-    const next = { ...stateRef.current, status: "playing" as const };
+    const next = { ...stateRef.current, status: SHOW_INTRO ? "intro" as const : "playing" as const };
     stateRef.current = next;
     setGameState(next);
   }
@@ -347,7 +356,8 @@ function DisplayPage() {
             onState={setGameStateFromEngine}
             onMilestone={handleMilestone}
             onHeartsRefilled={handleHeartsRefilled}
-            onSoundEffect={playMilestoneChime}
+            onSoundEffect={(effect) => musicRef.current?.play(effect)}
+            onGo={restoreMusic}
             onFinale={handleFinale}
             onQuiz={handleQuiz}
           />
@@ -394,14 +404,20 @@ function DisplayPage() {
               </article>
             </div>
           )}
-          <button
+          <Button
             type="button"
+            variant="ghost"
             aria-label="Host controls"
-            onClick={() => setHostPanelOpen((open) => !open)}
+            onClick={() => {
+              const now = performance.now();
+              if (stateRef.current.status === "intro" && cornerTapAtRef.current !== null && now - cornerTapAtRef.current < 650) {
+                skipStory(); cornerTapAtRef.current = null;
+              } else { cornerTapAtRef.current = now; setHostPanelOpen((open) => !open); }
+            }}
             className="absolute right-0 bottom-0 z-30 size-14 opacity-0"
           />
           {hostPanelOpen && (
-            <div className="absolute right-3 bottom-3 z-40 flex flex-col gap-2 rounded-md border border-wedding-gold bg-card/95 p-3 text-left shadow-lg">
+            <div className="absolute right-3 bottom-16 z-40 flex flex-col gap-2 rounded-md border border-wedding-gold bg-card/95 p-3 text-left shadow-lg">
               <p className="text-xs font-semibold uppercase text-muted-foreground">Host</p>
               <div className="flex items-center gap-3">
                 <Button type="button" variant="outline" size="icon" aria-label={musicMuted ? "Unmute music" : "Mute music"} title={musicMuted ? "Unmute music" : "Mute music"} onClick={() => {
@@ -417,6 +433,9 @@ function DisplayPage() {
                   musicRef.current?.setVolume(volume);
                 }} />
               </div>
+              {gameState.status === "intro" && (
+                <Button type="button" variant="outline" onClick={skipStory}>Skip story</Button>
+              )}
               {quiz && (
                 <Button type="button" variant="outline" onClick={() => runnerRef.current?.skipQuestion()}>
                   Skip question
