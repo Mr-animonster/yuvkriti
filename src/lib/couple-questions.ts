@@ -19,25 +19,25 @@ export const COUPLE_QUESTIONS: CoupleQuestion[] = [
   {
     id: "first-meeting",
     text: "Where did we first meet?",
-    options: ["College", "Office", "Through family", "Online"],
-    correctIndex: 0,
-    revealLine: "Plot twist: it was the chai!",
+    options: ["Pune", "Bangalore", "Patna", "Mumbai"],
+    correctIndex: 3,
+    revealLine: "Mumbai it was! The city of dreams did its job.",
   },
   // EDIT ME: question 2
   {
     id: "first-gift-yuvraj",
     text: "What was the first gift Yuvraj gave Prakriti?",
-    options: ["Flowers", "Chocolates", "A watch", "A handwritten letter"],
-    correctIndex: 0,
-    revealLine: "Romance level: Bollywood loading…",
+    options: ["Flowers", "Chocolates", "A Phone", "A handwritten letter"],
+    correctIndex: 2,
+    revealLine: "A phone! Romance with a data plan.",
   },
   // EDIT ME: question 3
   {
     id: "first-gift-prakriti",
     text: "What was the first gift Prakriti gave Yuvraj?",
-    options: ["A shirt", "A book", "A mug", "A photo frame"],
-    correctIndex: 0,
-    revealLine: "He still says it was the best gift ever!",
+    options: ["A shirt", "A trolley", "A mug", "A photo frame"],
+    correctIndex: 1,
+    revealLine: "A trolley! Clearly she was already planning the honeymoon.",
   },
   // EDIT ME: question 4
   {

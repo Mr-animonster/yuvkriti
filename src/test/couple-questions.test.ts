@@ -110,8 +110,10 @@ describe("couple questions round", () => {
     const game = new RunnerSimulation("1842", createSampleGameConfig());
     atGate(game);
     const id = game.currentQuestion!.id;
-    game.answer("bride", id, 0);
-    game.answer("groom", id, 0);
+    expect(id).toBe("first-meeting");
+    expect(game.currentQuestion!.correctIndex).toBe(3);
+    game.answer("bride", id, 3);
+    game.answer("groom", id, 3);
     expect(game.update(16).quizResult?.outcome).toBe("both");
     expect(game.state.hearts).toBe(6);
     expect(game.state.score).toBe(300);
