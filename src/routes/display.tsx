@@ -33,12 +33,12 @@ const INITIAL_GAME_STATE: GameStateMessage = {
 export const Route = createFileRoute("/display")({
   head: () => ({
     meta: [
-      { title: "Wedding Display | Love Story Runner" },
+      { title: "Wedding Display – Yuvraj & Prakriti" },
       {
         name: "description",
         content: "A 16:9 wedding lobby and two-lane runner for the Love Story Runner game.",
       },
-      { property: "og:title", content: "Wedding Display | Love Story Runner" },
+      { property: "og:title", content: "Wedding Display – Yuvraj & Prakriti" },
       {
         property: "og:description",
         content: "A 16:9 wedding lobby and two-lane runner for the Love Story Runner game.",

@@ -35,12 +35,12 @@ export const Route = createFileRoute("/play")({
   },
   head: () => ({
     meta: [
-      { title: "Partner Controller | Love Story Runner" },
+      { title: "Partner Controller – Yuvraj & Prakriti" },
       {
         name: "description",
         content: "A portrait phone controller for the Love Story Runner wedding-day game.",
       },
-      { property: "og:title", content: "Partner Controller | Love Story Runner" },
+      { property: "og:title", content: "Partner Controller – Yuvraj & Prakriti" },
       {
         property: "og:description",
         content: "A portrait phone controller for the Love Story Runner wedding-day game.",

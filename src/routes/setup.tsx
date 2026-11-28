@@ -34,12 +34,12 @@ export const Route = createFileRoute("/setup")({
   loader: () => getSetupData(),
   head: () => ({
     meta: [
-      { title: "Private Setup | Love Story Runner" },
+      { title: "Private Setup – Yuvraj & Prakriti" },
       {
         name: "description",
         content: "A private space to prepare the Love Story Runner wedding-day experience.",
       },
-      { property: "og:title", content: "Private Setup | Love Story Runner" },
+      { property: "og:title", content: "Private Setup – Yuvraj & Prakriti" },
       {
         property: "og:description",
         content: "A private space to prepare the Love Story Runner wedding-day experience.",

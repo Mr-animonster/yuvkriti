@@ -7,12 +7,12 @@ import weddingArch from "@/assets/love-story-wedding-arch.png";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Love Story Runner | A Wedding Day Game" },
+      { title: "Yuvraj & Prakriti – Love Story Runner" },
       {
         name: "description",
         content: "A two-player wedding day game for the couple, with a shared display and phone controllers.",
       },
-      { property: "og:title", content: "Love Story Runner | A Wedding Day Game" },
+      { property: "og:title", content: "Yuvraj & Prakriti – Love Story Runner" },
       {
         property: "og:description",
         content: "A two-player wedding day game for the couple, with a shared display and phone controllers.",
