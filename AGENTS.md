@@ -34,3 +34,4 @@ use the editor.
 - Keep screens in `src/routes`, reusable visual elements in `src/components`, and shared game contracts or server-only actions in `src/lib`; this keeps route discovery predictable and security boundaries clear.
 - Keep wedding obstacle identities and reactions in a browser-safe shared catalog, with co-op timing owned by the display simulation; this keeps canvas art and collision outcomes consistent without controller changes.
 - Keep couple questions hardcoded in `src/lib/couple-questions.ts` with quiz timing and scoring in the display simulation; controllers only send answers, so one source decides rewards.
+- Track obstacle plate entry times per simulated lane in a weak map; wall-clock fades then work during countdowns and reset with new lanes without altering gameplay state.

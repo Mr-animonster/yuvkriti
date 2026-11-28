@@ -16,7 +16,7 @@ import {
 } from "@/lib/runner-engine";
 import { getPublicMediaUrl } from "@/lib/game-config";
 import type { WeddingSoundEffect } from "@/lib/wedding-audio";
-import { drawWeddingObstacle, drawComicBubble, drawFunnyCollectible } from "@/components/wedding-track-art";
+import { drawWeddingObstacle, drawComicBubble, drawFunnyCollectible, drawObstacleNamePlate } from "@/components/wedding-track-art";
 import { obstacleKind } from "@/lib/wedding-obstacles";
 import { QUESTION_TIME_MS, type QuizState } from "@/lib/runner-engine";
 import { FINALE_FOREVER_MS, FINALE_SEQUENCE_MS, START_COUNTDOWN_MS, finaleStageAt } from "@/lib/runner-engine";
@@ -338,6 +338,8 @@ function drawMandap(context: CanvasRenderingContext2D, x: number, groundY: numbe
   context.restore();
 }
 
+const obstacleEntryTimes = new WeakMap<RunnerSimulation["state"]["bride"], Map<string, number>>();
+
 function drawTrackItems(
   context: CanvasRenderingContext2D,
   laneTop: number,
@@ -347,6 +349,13 @@ function drawTrackItems(
   palette: CanvasPalette,
   time: number,
 ) {
+  const namePlates: { label: string; x: number; alpha: number }[] = [];
+  let entryTimes = obstacleEntryTimes.get(lane);
+  if (!entryTimes) {
+    entryTimes = new Map();
+    obstacleEntryTimes.set(lane, entryTimes);
+  }
+  const now = performance.now();
   for (const item of items) {
     if (!isTrackItemVisible(lane, item)) continue;
     const distance = item.progress - laneProgress;
@@ -383,11 +392,12 @@ function drawTrackItems(
         context.translate(-x, -groundY);
       }
       drawWeddingObstacle(context, item.cartoon ?? obstacleKind(item.label, 0), x, groundY, time, palette, 0.88);
-      context.fillStyle = palette.maroon;
-      context.font = '700 16px "DM Sans", sans-serif';
-      context.textAlign = "center";
-      context.fillText(item.label, x, laneTop + GROUND_OFFSET + 32, 200);
       context.restore();
+      if (distance >= 0) {
+        const enteredAt = entryTimes.get(item.id) ?? now;
+        entryTimes.set(item.id, enteredAt);
+        namePlates.push({ label: item.label, x, alpha: Math.min(1, (now - enteredAt) / 400) });
+      }
       if (outcome?.result === "cleared" && since < 700) {
         const p = since / 700;
         context.save();
@@ -419,6 +429,8 @@ function drawTrackItems(
       drawFunnyCollectible(context, item.kind, x, laneTop + 362, palette);
     }
   }
+  // Draw last so the plates stay above all track art, including the heart arcs.
+  for (const plate of namePlates) drawObstacleNamePlate(context, plate.label, plate.x, laneTop + 208, palette, plate.alpha);
 }
 
 function drawPhotoHead(
@@ -1100,9 +1112,9 @@ function drawFrame(
     );
     drawForegroundPetals(context, laneTop, lane.animationTimeMs, palette, reducedEffects);
     if (lane.hitReaction && lane.hitReactionRemainingMs > 0) {
-      drawComicBubble(context, lane.hitReaction, 675, laneTop + 115, palette);
+      drawComicBubble(context, lane.hitReaction, PLAYER_X, laneTop + 86, palette, 520, undefined, PLAYER_X);
     } else if (lane.clearReaction && lane.clearReactionRemainingMs > 0) {
-      drawComicBubble(context, lane.clearReaction, 675, laneTop + 115, palette, 520, palette.gold);
+      drawComicBubble(context, lane.clearReaction, PLAYER_X, laneTop + 86, palette, 520, palette.gold, PLAYER_X);
     }
     if (lane.gateStopped && state.gatePopupRemainingMs === 0) {
       context.save();

@@ -10,18 +10,18 @@ import { WEDDING_OBSTACLE_LABELS, obstacleKind, obstacleHitLine, type WeddingObs
 export const RUNNER_LOGICAL_WIDTH = 1920;
 export const RUNNER_LOGICAL_HEIGHT = 1080;
 export const RUNNER_LANE_HEIGHT = RUNNER_LOGICAL_HEIGHT / 2;
-export const TARGET_GAME_DURATION_MS = 105_000;
+export const TARGET_GAME_DURATION_MS = 150_000;
 export const QUESTION_TIME_MS = 12_000;
 export const QUIZ_REVEAL_MS = 3_000;
 /** Typical time one question takes (answering, reveal), used to budget the run. */
-export const QUESTION_ESTIMATE_MS = 8_500;
+export const QUESTION_ESTIMATE_MS = 11_000;
 export const ARC_HEART_SCORE = 50;
 export const HEARTS_PER_RESTORE = 5;
 export const MAX_RESTORED_HEARTS = 5;
 export const START_COUNTDOWN_MS = 3_000;
 export const MILESTONE_HOLD_MS = 3_000;
 export const OBSTACLES_PER_LANE = 10;
-export const JUMP_DURATION_MS = 1_200;
+export const JUMP_DURATION_MS = 1_500;
 /** Half-width of the body overlap zone, about 55px each side of the character at a 9% view distance. */
 export const HIT_ZONE_PERCENT = 0.33;
 export const CLEAR_BONUS = 25;
@@ -51,13 +51,13 @@ export type TrackItemKind = "obstacle" | "heart" | "flower" | "dhol" | "laddoo" 
 export const FUFA_PROGRESS = 60;
 export const FUFA_BEAT_MS = 5_000;
 export const FUFA_GRUMBLE_MS = 3_500;
-export const FUFA_JUMP_WINDOW_MS = 600;
-export const HIT_REACTION_MS = 1_500;
+export const FUFA_JUMP_WINDOW_MS = JUMP_DURATION_MS / 2;
+export const HIT_REACTION_MS = 2_500;
 /** Celebration sequence length, then the "Forever begins here" card follows ~10s later. */
 export const FINALE_SEQUENCE_MS = 15_000;
 export const FINALE_FOREVER_MS = FINALE_SEQUENCE_MS;
 
-/** Running time left after countdown, milestone holds, the Fufa beat and the finale fit a ~90s game. */
+/** Running time left after countdown, questions, the Fufa beat and the finale fit a ~150s game. */
 export function getRunDurationMs(milestoneCount: number, questionCount = COUPLE_QUESTIONS.length) {
   const gates = Math.max(0, milestoneCount);
   const questions = Math.max(0, questionCount);
@@ -306,8 +306,8 @@ function smoothStep(value: number) {
 function paceShape(progress: number) {
   const position = Math.max(0, Math.min(100, progress)) / 100;
   return position <= 0.5
-    ? 0.9 + 0.25 * smoothStep(position * 2)
-    : 1.15 - 0.33 * smoothStep((position - 0.5) * 2);
+    ? 0.93 + 0.14 * smoothStep(position * 2)
+    : 1.07 - 0.14 * smoothStep((position - 0.5) * 2);
 }
 
 // Harmonic mean, so the time to cover the course (not the average speed) matches the target.
@@ -502,8 +502,8 @@ export class RunnerSimulation {
     if (quiz.phase === "asking") {
       if (this.practiceBots) {
         const botPick = question.correctIndex ?? 0;
-        if (quiz.elapsedMs >= 1_200) this.answer("bride", question.id, botPick);
-        if (quiz.elapsedMs >= 1_500) this.answer("groom", question.id, botPick);
+        if (quiz.elapsedMs >= 4_200) this.answer("bride", question.id, botPick);
+        if (quiz.elapsedMs >= 4_500) this.answer("groom", question.id, botPick);
       }
       const bothIn = quiz.answers.bride !== null && quiz.answers.groom !== null;
       if (bothIn || quiz.elapsedMs >= QUESTION_TIME_MS) {
@@ -587,7 +587,9 @@ export class RunnerSimulation {
     this.state.boostRemainingMs = Math.max(0, this.state.boostRemainingMs - delta);
     const averageProgress = (this.state.bride.progress + this.state.groom.progress) / 2;
     const boostMultiplier = this.state.boostRemainingMs > 0 ? 1.28 : 1;
-    const runSpeed = (100 / this.runDurationMs) * getRunPaceMultiplier(averageProgress) * boostMultiplier;
+    // Keep the Dhol lift without introducing a fast stretch at the gentler pace.
+    const pace = Math.min(1.08, getRunPaceMultiplier(averageProgress) * boostMultiplier);
+    const runSpeed = (100 / this.runDurationMs) * pace;
     for (const role of ["bride", "groom"] as const) {
       const lane = this.state[role];
       lane.animationTimeMs += delta;

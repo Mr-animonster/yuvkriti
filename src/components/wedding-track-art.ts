@@ -5,20 +5,56 @@ export interface WeddingArtPalette {
   skin: string; marigold: string; foreground: string; card: string;
 }
 
-export function drawComicBubble(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, p: WeddingArtPalette, width = 520, border?: string) {
+function wrapArtText(ctx: CanvasRenderingContext2D, text: string, width: number) {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/)) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(next).width > width) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+export function drawObstacleNamePlate(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, p: WeddingArtPalette, alpha: number) {
   ctx.save();
-  ctx.fillStyle = p.card;
+  ctx.globalAlpha = alpha;
+  ctx.font = '800 32px "DM Sans", sans-serif';
+  const lines = wrapArtText(ctx, text, 288);
+  const width = Math.min(320, Math.max(...lines.map((line) => ctx.measureText(line).width), 100) + 32);
+  const height = lines.length * 37 + 20;
+  const center = Math.max(width / 2 + 12, Math.min(1920 - width / 2 - 12, x));
+  ctx.fillStyle = p.cream;
+  ctx.strokeStyle = p.gold;
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.roundRect(center - width / 2, y - height, width, height, 24);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = p.maroon;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  lines.forEach((line, index) => ctx.fillText(line, center, y - height + 28 + index * 37));
+  ctx.restore();
+}
+
+export function drawComicBubble(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, p: WeddingArtPalette, width = 520, border?: string, tailX = x) {
+  ctx.save();
+  ctx.font = '700 34px "DM Sans", sans-serif';
+  const lines = wrapArtText(ctx, text, width - 40);
+  const height = lines.length * 40 + 24;
+  const tail = Math.max(x - width / 2 + 28, Math.min(x + width / 2 - 28, tailX));
+  ctx.fillStyle = p.cream;
   ctx.strokeStyle = border ?? p.maroon;
   ctx.lineWidth = border ? 5 : 3;
   ctx.beginPath();
-  ctx.roundRect(x - width / 2, y, width, 62, 18);
+  ctx.roundRect(x - width / 2, y, width, height, 18);
   ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(x - 18, y + 61); ctx.lineTo(x - 32, y + 79); ctx.lineTo(x + 5, y + 61);
+  ctx.beginPath(); ctx.moveTo(tail - 18, y + height - 1); ctx.lineTo(tailX, y + height + 22); ctx.lineTo(tail + 18, y + height - 1);
   ctx.fill(); ctx.stroke();
   ctx.fillStyle = p.maroon;
-  ctx.font = '700 23px "DM Sans", sans-serif';
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.fillText(text, x, y + 31, width - 28);
+  lines.forEach((line, index) => ctx.fillText(line, x, y + 32 + index * 40));
   ctx.restore();
 }
 

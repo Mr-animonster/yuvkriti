@@ -1,5 +1,10 @@
 # Roadmap
 
+## Current request
+- [x] Slow pacing and extend jumps while keeping practice runs near 1:55 to the finale.
+- [x] Enlarge obstacle name plates and extend readable, wrapped comic comments.
+- [x] Verify timing, collision rules, and the display in the browser (56 tests pass; practice reaches the finale).
+
 ## Done
 - [x] Small house-icon Home button on the phone controller header (far left, away from JUMP).
 - [x] Small house-icon Home button on the big screen: lobby top-left, in-game bottom-left.
