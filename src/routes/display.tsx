@@ -4,6 +4,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { QRCodeSVG } from "qrcode.react";
 
 import { RunnerCanvas, type QuizView, type RunnerCanvasHandle } from "@/components/runner-canvas";
+import { HomeButton } from "@/components/home-button";
 import { QuizOverlay } from "@/components/quiz-overlay";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -307,6 +308,7 @@ function DisplayPage() {
     <main className="flex min-h-dvh items-center justify-center overflow-hidden bg-background p-3 text-center">
       {gameState.status === "waiting" ? (
         <section className="display-stage relative overflow-hidden rounded-md border border-wedding-gold/80 bg-cream shadow-lg">
+          <HomeButton className="absolute left-3 top-3 z-40" />
           <div className="absolute inset-0 grid grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] items-center gap-4 bg-background/45 p-5 sm:gap-8 sm:p-10">
             <div className="flex flex-col items-center justify-center">
               <div className="mb-2 inline-flex items-center gap-2 text-xs font-semibold uppercase text-maroon sm:text-base">
@@ -377,6 +379,7 @@ function DisplayPage() {
         </section>
       ) : (
         <section className="display-stage relative overflow-hidden rounded-md border border-wedding-gold/80 bg-cream shadow-lg">
+          <HomeButton className="absolute bottom-3 left-3 z-40" />
           <RunnerCanvas
             ref={runnerRef}
             roomCode={roomCode}

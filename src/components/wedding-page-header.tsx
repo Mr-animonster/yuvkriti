@@ -1,6 +1,8 @@
 import { Flower2 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 
+import { HomeButton } from "@/components/home-button";
+
 export function WeddingPageHeader() {
   return (
     <header className="flex items-center justify-between gap-4 border-b border-border/70 px-4 py-4 sm:px-8">
@@ -12,12 +14,7 @@ export function WeddingPageHeader() {
           Love Story Runner
         </span>
       </Link>
-      <Link
-        to="/"
-        className="shrink-0 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        Home
-      </Link>
+      <HomeButton />
     </header>
   );
 }

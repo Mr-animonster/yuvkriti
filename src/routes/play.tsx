@@ -5,6 +5,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WeddingPageHeader } from "@/components/wedding-page-header";
+import { HomeButton } from "@/components/home-button";
 import { supabase } from "@/integrations/supabase/client";
 import { createSampleGameConfig, draftFromGameConfig } from "@/lib/game-config";
 import { findRoleClaimWinner, getRoomTopic, isGameStateMessage, isPromptMessage } from "@/lib/game-realtime";
@@ -23,10 +24,15 @@ const WAITING_STATE: GameStateMessage = {
 };
 
 export const Route = createFileRoute("/play")({
-  validateSearch: (search: Record<string, unknown>) => ({
-    room: typeof search["room"] === "string" ? search["room"].replace(/\D/g, "").slice(0, 4) : "",
-    role: search["role"] === "bride" ? "bride" : search["role"] === "groom" ? "groom" : "",
-  }),
+  // A room code arriving as ?room=1519 is parsed as a number, so coerce before filtering.
+  validateSearch: (search: Record<string, unknown>) => {
+    const room = String(search["room"] ?? "").replace(/\D/g, "").slice(0, 4);
+    const role = String(search["role"] ?? "");
+    return {
+      room,
+      role: role === "bride" ? ("bride" as const) : role === "groom" ? ("groom" as const) : ("" as const),
+    };
+  },
   head: () => ({
     meta: [
       { title: "Partner Controller | Love Story Runner" },
@@ -384,14 +390,15 @@ function ControllerRoom({ roomCode, role }: { roomCode: string; role: PartnerRol
         <p className="font-display text-3xl font-semibold">Turn your phone upright</p>
       </div>
       <div className="controller-content flex min-h-0 flex-1 flex-col">
-        <header className="flex items-center justify-between gap-2 border-b border-border/70 py-2">
+        <header className="flex items-center gap-2 border-b border-border/70 py-2">
+          <HomeButton />
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase text-marigold">{role === "bride" ? "BRIDE" : "GROOM"} · ROOM {roomCode}</p>
             <h1 className="truncate font-display text-2xl font-semibold leading-tight text-foreground">
               {playerName}
             </h1>
           </div>
-          <div className="flex shrink-0 flex-col items-end gap-1">
+          <div className="ml-auto flex shrink-0 flex-col items-end gap-1">
             <span className="inline-flex items-center gap-2 text-xs font-semibold">
               <span className={`size-2.5 rounded-full ${presenceStatus === "connected" ? "bg-chart-2" : presenceStatus === "role_taken" ? "bg-destructive" : "bg-wedding-gold"}`} />
               {presenceStatus === "connected" ? "Connected" : presenceStatus === "role_taken" ? "Role in use" : presenceStatus === "disconnected" ? "Reconnecting" : "Connecting"}
