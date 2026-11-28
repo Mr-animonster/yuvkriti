@@ -13,9 +13,11 @@ export const RUNNER_LANE_HEIGHT = RUNNER_LOGICAL_HEIGHT / 2;
 export const TARGET_GAME_DURATION_MS = 105_000;
 export const QUESTION_TIME_MS = 12_000;
 export const QUIZ_REVEAL_MS = 3_000;
-export const QUIZ_PHOTO_MS = 3_500;
-/** Typical time one question takes (answering, reveal, photo), used to budget the run. */
-export const QUESTION_ESTIMATE_MS = 9_400;
+/** Typical time one question takes (answering, reveal), used to budget the run. */
+export const QUESTION_ESTIMATE_MS = 8_500;
+export const ARC_HEART_SCORE = 50;
+export const HEARTS_PER_RESTORE = 5;
+export const MAX_RESTORED_HEARTS = 5;
 export const START_COUNTDOWN_MS = 3_000;
 export const MILESTONE_HOLD_MS = 3_000;
 export const OBSTACLES_PER_LANE = 10;
@@ -86,13 +88,11 @@ export function scoreCoupleAnswers(question: CoupleQuestion, answers: Record<Par
 export interface QuizState {
   queue: number[];
   questionIndex: number;
-  phase: "asking" | "reveal" | "photo";
+  phase: "asking" | "reveal";
   elapsedMs: number;
   answers: Record<PartnerRole, QuizAnswer>;
   result: QuizResult | null;
-  /** Milestone photo shown after the gate's own question; null for the Final Round. */
   milestone: MilestoneDraft | null;
-  photoShown: boolean;
   atGate: boolean;
 }
 /** @deprecated kept for the default 4-milestone run; use getRunDurationMs. */
@@ -108,6 +108,9 @@ export interface TrackItem {
   kind: TrackItemKind;
   label: string;
   cartoon?: WeddingObstacleKind;
+  /** Heart in the small arc over an obstacle; lift raises the middle one. */
+  arc?: boolean;
+  lift?: number;
 }
 
 export interface RunnerLaneState {
@@ -120,6 +123,8 @@ export interface RunnerLaneState {
   itemOutcomes: Map<string, { result: ItemOutcome; atMs: number }>;
   hitReaction: string | null;
   hitReactionRemainingMs: number;
+  clearReaction: string | null;
+  clearReactionRemainingMs: number;
 }
 
 export interface RunnerWorldState {
@@ -146,6 +151,8 @@ export interface RunnerFrameEvents {
   heartsRefilled: string | null;
   finale: boolean;
   heartCollected: boolean;
+  /** A love-meter heart was restored from collected hearts. */
+  heartRestored: boolean;
   flowerCollected: boolean;
   dholCollected: boolean;
   stumbled: boolean;
@@ -210,14 +217,33 @@ export function createTrack(
     obstacleAt.push(Math.min(97, value));
   }
 
-  const placements: { progress: number; obstacle: boolean }[] = obstacleAt.map((value) => ({ progress: value, obstacle: true }));
+  const placements: { progress: number; obstacle: boolean; heart?: boolean; arc?: boolean; lift?: number }[] = obstacleAt.map((value) => ({ progress: value, obstacle: true }));
   for (let gap = 0; gap < obstacleAt.length - 1; gap += 1) {
     const a = obstacleAt[gap] ?? 0;
     const b = obstacleAt[gap + 1] ?? 0;
     const mid = a + (b - a) * (0.4 + random() * 0.2);
-    if (random() < 0.6 && mid - a >= 3.6 && b - mid >= 3.6 && !blocked(mid)) placements.push({ progress: mid, obstacle: false });
+    if (random() < 0.6 && mid - a >= 3.6 && b - mid >= 3.6 && !blocked(mid)) {
+      placements.push({ progress: mid, obstacle: false });
+      const heartAt = mid + 1.4;
+      if (b - heartAt >= 2 && !blocked(heartAt)) placements.push({ progress: heartAt, obstacle: false, heart: true });
+    }
   }
-  if (placements.length === obstacleAt.length) {
+  // A small arc of three hearts over every obstacle, collected by jumping over it.
+  for (const value of obstacleAt) {
+    for (const [offset, lift] of [[-0.7, 0], [0, 1], [0.7, 0]] as const) {
+      const at = value + offset;
+      if (!blocked(at) && at < 100) placements.push({ progress: at, obstacle: false, heart: true, arc: true, lift });
+    }
+  }
+  // Top up with gap hearts so every run offers at least 30 hearts.
+  const heartCount = () => placements.filter((placement) => placement.heart).length;
+  for (let gap = 0; gap < obstacleAt.length - 1 && heartCount() < 30; gap += 1) {
+    const a = obstacleAt[gap] ?? 0;
+    const b = obstacleAt[gap + 1] ?? 0;
+    const at = a + (b - a) * 0.3;
+    if (at - a >= 2 && b - at >= 2 && !blocked(at) && !placements.some((placement) => Math.abs(placement.progress - at) < 1)) placements.push({ progress: at, obstacle: false, heart: true });
+  }
+  if (!placements.some((placement) => !placement.obstacle && !placement.heart)) {
     // Always keep at least one collectible between obstacles.
     for (let gap = 0; gap < obstacleAt.length - 1; gap += 1) {
       const from = (obstacleAt[gap] ?? 0) + 3.6;
@@ -234,8 +260,8 @@ export function createTrack(
 
   const items: TrackItem[] = [];
   placements.forEach((placement, index) => {
-    const roll = random();
-    const kind: TrackItemKind = placement.obstacle ? "obstacle" : roll < 0.3 ? "heart" : roll < 0.5 ? "flower" : roll < 0.65 ? "laddoo" : roll < 0.78 ? "petals" : roll < 0.9 ? "ring" : "dhol";
+    const roll = placement.arc ? 0 : random();
+    const kind: TrackItemKind = placement.heart ? "heart" : placement.obstacle ? "obstacle" : roll < 0.3 ? "heart" : roll < 0.5 ? "flower" : roll < 0.65 ? "laddoo" : roll < 0.78 ? "petals" : roll < 0.9 ? "ring" : "dhol";
     const label =
       kind === "obstacle"
         ? (labels[nextObstacle++ % labels.length] ?? "Angry Fufa")
@@ -244,7 +270,7 @@ export function createTrack(
           : kind === "dhol"
             ? "Dhol Boost"
             : kind === "laddoo" ? "Shaadi laddoo" : kind === "petals" ? "Rose petals" : kind === "ring" ? "Ring box" : "Good-luck flower";
-    items.push({ id: `track-item-${index}`, progress: Number(placement.progress.toFixed(2)), kind, label, ...(kind === "obstacle" ? { cartoon: obstacleKind(label, index) } : {}) });
+    items.push({ id: `track-item-${index}`, progress: Number(placement.progress.toFixed(2)), kind, label, ...(kind === "obstacle" ? { cartoon: obstacleKind(label, index) } : {}), ...(placement.arc ? { arc: true, lift: placement.lift ?? 0 } : {}) });
   });
 
   return items;
@@ -261,6 +287,8 @@ function createLane(): RunnerLaneState {
     itemOutcomes: new Map(),
     hitReaction: null,
     hitReactionRemainingMs: 0,
+    clearReaction: null,
+    clearReactionRemainingMs: 0,
   };
 }
 
@@ -363,6 +391,7 @@ export class RunnerSimulation {
     this.state.status = "playing";
     this.state.score = 0;
     this.state.hearts = 3;
+    this.heartsCollected = 0;
     this.state.gateIndex = 0;
     this.state.gatePopupRemainingMs = 0;
     this.state.refillMessage = null;
@@ -417,7 +446,7 @@ export class RunnerSimulation {
     return true;
   }
 
-  /** Host control: close answers now, or move past the reveal/photo. */
+  /** Host control: close answers now, or move past the reveal. */
   skipQuestion() {
     const quiz = this.state.quiz;
     if (!quiz) return;
@@ -425,22 +454,25 @@ export class RunnerSimulation {
     else this.advanceQuiz();
   }
 
+  /** Hearts collected by both lanes this run; every few restore one love-meter heart. */
+  heartsCollected = 0;
+
+  private showClearReaction(lane: RunnerLaneState, item: TrackItem) {
+    if (lane.hitReactionRemainingMs > 0) return;
+    lane.clearReaction = obstacleHitLine(item.cartoon ?? obstacleKind(item.label, 0));
+    lane.clearReactionRemainingMs = HIT_REACTION_MS;
+  }
+
   private startQuiz(queue: number[], milestone: MilestoneDraft | null, atGate: boolean, events: RunnerFrameEvents) {
     const [first] = queue;
     if (first === undefined) return;
-    this.state.quiz = { queue, questionIndex: first, phase: "asking", elapsedMs: 0, answers: { bride: null, groom: null }, result: null, milestone, photoShown: false, atGate };
+    this.state.quiz = { queue, questionIndex: first, phase: "asking", elapsedMs: 0, answers: { bride: null, groom: null }, result: null, milestone, atGate };
     events.question = this.state.quiz;
   }
 
   private advanceQuiz(events?: RunnerFrameEvents) {
     const quiz = this.state.quiz;
     if (!quiz) return;
-    if (quiz.phase === "reveal" && quiz.milestone && !quiz.photoShown) {
-      quiz.phase = "photo";
-      quiz.photoShown = true;
-      quiz.elapsedMs = 0;
-      return;
-    }
     quiz.queue.shift();
     const next = quiz.queue[0];
     if (next !== undefined) {
@@ -486,7 +518,6 @@ export class RunnerSimulation {
         events.quizResult = quiz.result;
       }
     } else if (quiz.phase === "reveal" && quiz.elapsedMs >= QUIZ_REVEAL_MS) this.advanceQuiz(events);
-    else if (quiz.phase === "photo" && quiz.elapsedMs >= QUIZ_PHOTO_MS) this.advanceQuiz(events);
   }
 
   update(deltaMs: number): RunnerFrameEvents {
@@ -495,6 +526,7 @@ export class RunnerSimulation {
       heartsRefilled: null,
       finale: false,
       heartCollected: false,
+      heartRestored: false,
       flowerCollected: false,
       dholCollected: false,
       stumbled: false,
@@ -509,6 +541,8 @@ export class RunnerSimulation {
     for (const lane of [this.state.bride, this.state.groom]) {
       lane.hitReactionRemainingMs = Math.max(0, lane.hitReactionRemainingMs - delta);
       if (lane.hitReactionRemainingMs === 0) lane.hitReaction = null;
+      lane.clearReactionRemainingMs = Math.max(0, lane.clearReactionRemainingMs - delta);
+      if (lane.clearReactionRemainingMs === 0) lane.clearReaction = null;
     }
     if (this.state.quiz) {
       this.updateQuiz(delta, events);
@@ -598,16 +632,26 @@ export class RunnerSimulation {
               this.state.hearts -= 1;
               lane.hitReaction = obstacleHitLine(item.cartoon ?? obstacleKind(item.label, 0));
               lane.hitReactionRemainingMs = HIT_REACTION_MS;
+              lane.clearReaction = null;
+              lane.clearReactionRemainingMs = 0;
               events.stumbled = true;
             } else if (crossed) {
               resolve("cleared");
               this.state.score += CLEAR_BONUS;
               events.cleared = true;
+              this.showClearReaction(lane, item);
             }
           } else if (airborne) {
             resolve("collected");
-            this.state.score += item.kind === "heart" ? 150 : item.kind === "dhol" ? 200 : item.kind === "ring" ? 250 : 100;
-            if (item.kind === "heart") events.heartCollected = true;
+            this.state.score += item.kind === "heart" ? (item.arc ? ARC_HEART_SCORE : 150) : item.kind === "dhol" ? 200 : item.kind === "ring" ? 250 : 100;
+            if (item.kind === "heart") {
+              events.heartCollected = true;
+              this.heartsCollected += 1;
+              if (this.heartsCollected % HEARTS_PER_RESTORE === 0 && this.state.hearts < MAX_RESTORED_HEARTS) {
+                this.state.hearts += 1;
+                events.heartRestored = true;
+              }
+            }
             else if (item.kind === "dhol") {
               this.state.boostRemainingMs = DHOL_BOOST_DURATION_MS;
               events.dholCollected = true;
@@ -621,6 +665,7 @@ export class RunnerSimulation {
             resolve("cleared");
             this.state.score += CLEAR_BONUS;
             events.cleared = true;
+            this.showClearReaction(lane, item);
           } else resolve("missed");
         }
       }

@@ -14,25 +14,6 @@ interface QuizOverlayProps {
 }
 
 export function QuizOverlay({ quiz, brideName, groomName, singleDevice, onAnswer }: QuizOverlayProps) {
-  if (quiz.phase === "photo" && quiz.milestone) {
-    const photo = quiz.milestone.photoPath ? getPublicMediaUrl(quiz.milestone.photoPath) : null;
-    return (
-      <div className="absolute inset-0 z-20 grid place-items-center bg-maroon/55 p-4 sm:p-10" role="dialog" aria-label={`Milestone: ${quiz.milestone.title}`}>
-        <article className="grid w-full max-w-4xl overflow-hidden rounded-md border border-wedding-gold bg-card shadow-xl sm:grid-cols-[0.9fr_1.1fr]">
-          <div className="aspect-[4/3] bg-secondary sm:aspect-auto">
-            {photo && <img src={photo} alt={quiz.milestone.title} className="size-full object-cover" />}
-          </div>
-          <div className="flex flex-col justify-center p-5 text-left sm:p-9">
-            <p className="text-sm font-semibold uppercase text-marigold">A moment in your story</p>
-            <h2 className="mt-2 font-display text-4xl font-semibold text-maroon sm:text-6xl">{quiz.milestone.title}</h2>
-            <p className="mt-1 text-base font-semibold text-wedding-gold">{quiz.milestone.year}</p>
-            <p className="mt-4 text-base leading-7 text-muted-foreground sm:text-xl">{quiz.milestone.caption}</p>
-          </div>
-        </article>
-      </div>
-    );
-  }
-
   const asking = quiz.phase === "asking";
   const seconds = Math.ceil(quiz.remainingMs / 1_000);
   const ring = 2 * Math.PI * 26;

@@ -61,7 +61,7 @@ function quizViewOf(simulation: RunnerSimulation): QuizView | null {
     options: question.options,
     correctIndex: question.correctIndex,
     revealLine: question.revealLine,
-    isFinalRound: quiz.questionIndex >= simulation.milestones.length || quiz.photoShown,
+    isFinalRound: quiz.questionIndex >= simulation.milestones.length,
     phase: quiz.phase,
     remainingMs: quiz.phase === "asking" ? Math.max(0, QUESTION_TIME_MS - quiz.elapsedMs) : 0,
     answers: { ...quiz.answers },
@@ -399,10 +399,16 @@ function drawTrackItems(
         context.restore();
       }
     } else if (item.kind === "heart") {
-      drawHeart(context, x, laneTop + 363, 22, palette.brideRed);
+      // Arc hearts float at jump height over obstacles; the middle one sits higher.
+      const heartY = item.arc ? laneTop + 250 - (item.lift ?? 0) * 34 : laneTop + 360;
+      context.save();
+      context.shadowColor = palette.gold;
+      context.shadowBlur = 22;
+      drawHeart(context, x, heartY, 28, palette.brideRed);
+      context.restore();
       context.beginPath();
-      context.arc(x, laneTop + 364, 20, 0, Math.PI * 2);
-      context.lineWidth = 2;
+      context.arc(x, heartY + 1, 25, 0, Math.PI * 2);
+      context.lineWidth = 2.5;
       context.strokeStyle = palette.gold;
       context.stroke();
     } else if (item.kind === "flower") {
@@ -1095,6 +1101,8 @@ function drawFrame(
     drawForegroundPetals(context, laneTop, lane.animationTimeMs, palette, reducedEffects);
     if (lane.hitReaction && lane.hitReactionRemainingMs > 0) {
       drawComicBubble(context, lane.hitReaction, 675, laneTop + 115, palette);
+    } else if (lane.clearReaction && lane.clearReactionRemainingMs > 0) {
+      drawComicBubble(context, lane.clearReaction, 675, laneTop + 115, palette, 520, palette.gold);
     }
     if (lane.gateStopped && state.gatePopupRemainingMs === 0) {
       context.save();
@@ -1519,6 +1527,7 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
     let frameId = 0;
     let lastFrame = 0;
     let lastStateSentAt = 0;
+    let heartRestoredAt: number | null = null;
     let lastFireworkAt = 0;
     let fpsWindowStart = 0;
     let fpsFrames = 0;
@@ -1554,7 +1563,7 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
 
       simulation.practiceBots = botRef.current;
       const events = countingDown
-        ? { milestone: null, heartsRefilled: null, finale: false, heartCollected: false, flowerCollected: false, dholCollected: false, stumbled: false, blessing: false, cleared: false, question: null, quizResult: null }
+        ? { milestone: null, heartsRefilled: null, finale: false, heartCollected: false, heartRestored: false, flowerCollected: false, dholCollected: false, stumbled: false, blessing: false, cleared: false, question: null, quizResult: null }
         : simulation.update(delta);
       if (countingDown) {
         simulation.state.bride.jumpRemainingMs = 0;
@@ -1580,6 +1589,7 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
       if (events.heartsRefilled) callbackRefs.current.onHeartsRefilled(events.heartsRefilled);
       if (events.heartCollected || events.flowerCollected || events.dholCollected) callbackRefs.current.onSoundEffect("collect");
       if (events.heartCollected) heartsCollectedRef.current += 1;
+      if (events.heartRestored) heartRestoredAt = time;
       if (events.stumbled) callbackRefs.current.onSoundEffect("stumble");
       if (events.blessing) {
         spawnConfetti(particles, 960, 300, reduceEffects ? 30 : 80, palette);
@@ -1644,6 +1654,18 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
         reduceEffects,
         countdown,
       );
+      if (heartRestoredAt !== null && time - heartRestoredAt < 1_100 && simulation.state.status !== "complete") {
+        const p = (time - heartRestoredAt) / 1_100;
+        context.save();
+        context.globalAlpha = 1 - p;
+        context.fillStyle = palette.marigold;
+        context.shadowColor = palette.gold;
+        context.shadowBlur = 12;
+        context.font = '800 30px "DM Sans", sans-serif';
+        context.textAlign = "center";
+        context.fillText("+1 ♥", 1864, 112 - p * 26);
+        context.restore();
+      }
       if (time - lastStateSentAt >= 200) {
         lastStateSentAt = time;
         const snapshot = simulation.getGameState();

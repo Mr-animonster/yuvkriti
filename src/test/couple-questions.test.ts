@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { COUPLE_QUESTIONS, type CoupleQuestion } from "@/lib/couple-questions";
 import { createSampleGameConfig } from "@/lib/game-config";
 import { isAnswerFromRoleHolder } from "@/lib/game-realtime";
-import { QUESTION_TIME_MS, QUIZ_PHOTO_MS, QUIZ_REVEAL_MS, RunnerSimulation, scoreCoupleAnswers } from "@/lib/runner-engine";
+import { QUESTION_TIME_MS, QUIZ_REVEAL_MS, RunnerSimulation, scoreCoupleAnswers } from "@/lib/runner-engine";
 
 const known: CoupleQuestion = { id: "k", text: "?", options: ["A", "B", "C"], correctIndex: 1, revealLine: "Oops" };
 const opinion: CoupleQuestion = { id: "o", text: "?", options: ["Yuvraj", "Prakriti"], correctIndex: null, revealLine: "Oops" };
@@ -38,10 +38,21 @@ describe("couple questions round", () => {
       game.answer("bride", COUPLE_QUESTIONS[gate]!.id, 0);
       game.answer("groom", COUPLE_QUESTIONS[gate]!.id, 0);
       game.update(16);
-      advance(game, QUIZ_REVEAL_MS + QUIZ_PHOTO_MS + 50);
+      advance(game, QUIZ_REVEAL_MS + 50);
       if (gate < config.milestones.length - 1) expect(game.state.quiz).toBeNull();
     }
     expect(game.currentQuestion?.id).toBe(COUPLE_QUESTIONS[4]?.id);
+  });
+
+  it("goes from the reveal straight to running, with no photo phase", () => {
+    const game = new RunnerSimulation("1842", createSampleGameConfig());
+    game.state.fufa.phase = "done";
+    atGate(game);
+    advance(game, QUESTION_TIME_MS);
+    expect(game.state.quiz?.phase).toBe("reveal");
+    advance(game, QUIZ_REVEAL_MS + 50);
+    expect(game.state.quiz).toBeNull();
+    expect(game.state.bride.gateStopped).toBe(false);
   });
 
   it("shows only the photo at gates beyond the question list", () => {
@@ -76,7 +87,7 @@ describe("couple questions round", () => {
     expect(game.state.quiz?.phase).toBe("reveal");
     expect(game.state.quiz?.answers).toEqual({ bride: "pass", groom: "pass" });
     expect(game.state.hearts).toBe(hearts);
-    advance(game, QUIZ_REVEAL_MS + QUIZ_PHOTO_MS + 50);
+    advance(game, QUIZ_REVEAL_MS + 50);
     expect(game.state.quiz).toBeNull();
     expect(game.state.gateIndex).toBe(1);
     expect(game.state.status).toBe("playing");

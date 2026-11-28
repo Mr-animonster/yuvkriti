@@ -5,11 +5,11 @@ export interface WeddingArtPalette {
   skin: string; marigold: string; foreground: string; card: string;
 }
 
-export function drawComicBubble(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, p: WeddingArtPalette, width = 520) {
+export function drawComicBubble(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, p: WeddingArtPalette, width = 520, border?: string) {
   ctx.save();
   ctx.fillStyle = p.card;
-  ctx.strokeStyle = p.maroon;
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = border ?? p.maroon;
+  ctx.lineWidth = border ? 5 : 3;
   ctx.beginPath();
   ctx.roundRect(x - width / 2, y, width, 62, 18);
   ctx.fill(); ctx.stroke();
