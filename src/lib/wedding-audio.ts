@@ -5,6 +5,7 @@ export class WeddingAudioEngine {
   private masterGain: GainNode | null = null;
   private backgroundAudio: HTMLAudioElement | null = null;
   private instrumentalTimer: number | null = null;
+  private fadeTimer: number | null = null;
   private volume = 0.58;
   private muted = false;
   private noteIndex = 0;
@@ -15,6 +16,7 @@ export class WeddingAudioEngine {
       return;
     }
 
+    if (typeof window.AudioContext === "undefined") return;
     const context = new window.AudioContext();
     const master = context.createGain();
     master.gain.value = this.muted ? 0 : this.volume;
@@ -48,6 +50,17 @@ export class WeddingAudioEngine {
   setMuted(muted: boolean) {
     this.muted = muted;
     this.applyVolume();
+  }
+
+  fadeOut(durationMs: number) {
+    if (this.fadeTimer !== null) window.clearInterval(this.fadeTimer);
+    const startedAt = Date.now();
+    const initialVolume = this.volume;
+    this.fadeTimer = window.setInterval(() => {
+      const remaining = Math.max(0, 1 - (Date.now() - startedAt) / Math.max(1, durationMs));
+      this.setVolume(initialVolume * remaining);
+      if (remaining === 0) this.dispose();
+    }, 100);
   }
 
   play(effect: WeddingSoundEffect) {
@@ -84,6 +97,8 @@ export class WeddingAudioEngine {
   }
 
   dispose() {
+    if (this.fadeTimer !== null) window.clearInterval(this.fadeTimer);
+    this.fadeTimer = null;
     if (this.instrumentalTimer !== null) window.clearInterval(this.instrumentalTimer);
     this.instrumentalTimer = null;
     this.backgroundAudio?.pause();
@@ -116,7 +131,8 @@ export class WeddingAudioEngine {
     droneGain.connect(output);
     drone.start();
 
-    const scale = [392, 440, 523.25, 587.33, 659.25, 587.33, 523.25, 440];
+    const scale = [392, 440, 523.25, 587.33, 659.25, 587.33, 523.25, 440,
+      392, 523.25, 587.33, 783.99, 659.25, 587.33, 523.25, 440];
     const playNextNote = () => {
       const activeContext = this.context;
       const activeOutput = this.masterGain;
@@ -135,9 +151,23 @@ export class WeddingAudioEngine {
       envelope.connect(activeOutput);
       oscillator.start(now);
       oscillator.stop(now + 0.5);
+
+      // Alternating low dhol-like beats and brighter hand-drum taps.
+      const drum = activeContext.createOscillator();
+      const drumEnvelope = activeContext.createGain();
+      const downbeat = this.noteIndex % 2 === 1;
+      drum.type = "sine";
+      drum.frequency.setValueAtTime(downbeat ? 150 : 280, now);
+      drum.frequency.exponentialRampToValueAtTime(downbeat ? 55 : 130, now + 0.14);
+      drumEnvelope.gain.setValueAtTime(downbeat ? 0.17 : 0.07, now);
+      drumEnvelope.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+      drum.connect(drumEnvelope);
+      drumEnvelope.connect(activeOutput);
+      drum.start(now);
+      drum.stop(now + 0.22);
     };
 
     playNextNote();
-    this.instrumentalTimer = window.setInterval(playNextNote, 560);
+    this.instrumentalTimer = window.setInterval(playNextNote, 300);
   }
 }

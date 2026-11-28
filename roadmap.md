@@ -1,6 +1,8 @@
 # Roadmap
 
 ## Current request
+- [x] Add default wedding instrumental music with host mute/volume and finale fade.
+- [x] Verify playback and exit cleanup in the browser, plus startup/finale lifecycle tests.
 - [x] Slow pacing and extend jumps while keeping practice runs near 1:55 to the finale.
 - [x] Enlarge obstacle name plates and extend readable, wrapped comic comments.
 - [x] Verify timing, collision rules, and the display in the browser (56 tests pass; practice reaches the finale).

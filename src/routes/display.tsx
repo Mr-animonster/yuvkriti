@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Award, Flower2, Sparkles } from "lucide-react";
+import { Award, Flower2, Sparkles, Volume2, VolumeX } from "lucide-react";
 import { createFileRoute } from "@tanstack/react-router";
 import { QRCodeSVG } from "qrcode.react";
 
@@ -19,6 +19,7 @@ import {
   isJumpMessage,
 } from "@/lib/game-realtime";
 import type { GameConfigDraft, GameStateMessage, MilestoneDraft, PartnerRole } from "@/lib/love-story-types";
+import { WeddingAudioEngine } from "@/lib/wedding-audio";
 import { MILESTONE_HOLD_MS } from "@/lib/runner-engine";
 
 const INITIAL_GAME_STATE: GameStateMessage = {
@@ -58,8 +59,9 @@ function makeRoomCode() {
 
 function DisplayPage() {
   const runnerRef = useRef<RunnerCanvasHandle | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
+  const musicRef = useRef<WeddingAudioEngine | null>(null);
+  const [musicVolume, setMusicVolume] = useState(0.58);
+  const [musicMuted, setMusicMuted] = useState(false);
   const stateRef = useRef<GameStateMessage>(INITIAL_GAME_STATE);
   const milestoneTimerRef = useRef<number | null>(null);
   const refillTimerRef = useRef<number | null>(null);
@@ -190,29 +192,8 @@ function DisplayPage() {
     setGameState(next);
   }, []);
 
-  const beginSound = useCallback(() => {
-    if (typeof window.AudioContext === "undefined") return;
-    const audioContext = audioContextRef.current ?? new window.AudioContext();
-    audioContextRef.current = audioContext;
-    void audioContext.resume();
-  }, []);
-
   const playMilestoneChime = useCallback(() => {
-    const audioContext = audioContextRef.current;
-    if (!audioContext) return;
-    const now = audioContext.currentTime;
-    const oscillator = audioContext.createOscillator();
-    const volume = audioContext.createGain();
-    oscillator.type = "sine";
-    oscillator.frequency.setValueAtTime(659.25, now);
-    oscillator.frequency.setValueAtTime(783.99, now + 0.16);
-    volume.gain.setValueAtTime(0.0001, now);
-    volume.gain.exponentialRampToValueAtTime(0.045, now + 0.05);
-    volume.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
-    oscillator.connect(volume);
-    volume.connect(audioContext.destination);
-    oscillator.start(now);
-    oscillator.stop(now + 0.58);
+    musicRef.current?.play("milestone");
   }, []);
 
   const handleMilestone = useCallback((milestone: MilestoneDraft) => {
@@ -228,45 +209,22 @@ function DisplayPage() {
     refillTimerRef.current = window.setTimeout(() => setHeartMessage(""), 2_700);
   }, []);
 
-  const fadeTimerRef = useRef<number | null>(null);
   const [hostPanelOpen, setHostPanelOpen] = useState(false);
 
-  const stopMusicFade = useCallback(() => {
-    if (fadeTimerRef.current !== null) window.clearInterval(fadeTimerRef.current);
-    fadeTimerRef.current = null;
+  const stopMusic = useCallback(() => {
+    musicRef.current?.dispose();
+    musicRef.current = null;
   }, []);
 
   const handleFinale = useCallback(() => {
     setActiveMilestone(null);
     if (milestoneTimerRef.current !== null) window.clearTimeout(milestoneTimerRef.current);
-    const audio = audioRef.current;
-    if (!audio) return;
-    // Swell for the walk-in, then fade out gently so the music never loops past the finale.
-    audio.loop = false;
-    stopMusicFade();
-    const startedAt = Date.now();
-    const baseVolume = audio.volume;
-    fadeTimerRef.current = window.setInterval(() => {
-      const elapsed = Date.now() - startedAt;
-      if (elapsed < 2_000) audio.volume = Math.min(1, baseVolume + (1 - baseVolume) * (elapsed / 2_000));
-      else if (elapsed < 15_000) audio.volume = Math.max(0, Math.min(1, 1 - (elapsed - 9_000) / 6_000));
-      else {
-        audio.volume = 0;
-        audio.pause();
-        stopMusicFade();
-      }
-    }, 100);
-  }, [stopMusicFade]);
+    musicRef.current?.play("finale");
+    musicRef.current?.fadeOut(15_000);
+  }, []);
 
   const playAgain = useCallback(() => {
-    stopMusicFade();
-    const audio = audioRef.current;
-    if (audio) {
-      audio.pause();
-      audio.currentTime = 0;
-      audio.volume = 1;
-      audio.loop = true;
-    }
+    stopMusic();
     setHostPanelOpen(false);
     setActiveMilestone(null);
     setPracticeBots(false);
@@ -274,7 +232,7 @@ function DisplayPage() {
     handleQuiz(null);
     stateRef.current = INITIAL_GAME_STATE;
     setGameState(INITIAL_GAME_STATE);
-  }, [handleQuiz, stopMusicFade]);
+  }, [handleQuiz, stopMusic]);
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -283,24 +241,25 @@ function DisplayPage() {
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
-      stopMusicFade();
+      stopMusic();
     };
-  }, [stopMusicFade]);
+  }, [stopMusic]);
 
   function startGame(withBots = false, onThisDevice = false) {
     if (!withBots && !onThisDevice && !canStartGame(players.bride, players.groom, hostOverride)) return;
-    beginSound();
+    stopMusic();
+    const music = new WeddingAudioEngine();
+    music.setVolume(musicVolume);
+    music.setMuted(musicMuted);
+    musicRef.current = music;
+    void music.unlock(config.backgroundMusic ? getPublicMediaUrl(config.backgroundMusic) : null).catch(() => undefined);
     setPracticeBots(withBots);
     setSingleDevice(onThisDevice);
     const next = { ...stateRef.current, status: "playing" as const };
     stateRef.current = next;
     setGameState(next);
-    if (config.backgroundMusic) {
-      void audioRef.current?.play().catch(() => undefined);
-    }
   }
 
-  const musicUrl = config.backgroundMusic ? getPublicMediaUrl(config.backgroundMusic) : null;
   const bridePhotoUrl = config.brideFacePhoto ? getPublicMediaUrl(config.brideFacePhoto) : null;
   const milestonePhotoUrl = activeMilestone?.photoPath ? getPublicMediaUrl(activeMilestone.photoPath) : null;
 
@@ -444,6 +403,20 @@ function DisplayPage() {
           {hostPanelOpen && (
             <div className="absolute right-3 bottom-3 z-40 flex flex-col gap-2 rounded-md border border-wedding-gold bg-card/95 p-3 text-left shadow-lg">
               <p className="text-xs font-semibold uppercase text-muted-foreground">Host</p>
+              <div className="flex items-center gap-3">
+                <Button type="button" variant="outline" size="icon" aria-label={musicMuted ? "Unmute music" : "Mute music"} title={musicMuted ? "Unmute music" : "Mute music"} onClick={() => {
+                  const muted = !musicMuted;
+                  setMusicMuted(muted);
+                  musicRef.current?.setMuted(muted);
+                }}>
+                  {musicMuted ? <VolumeX /> : <Volume2 />}
+                </Button>
+                <input type="range" aria-label="Music volume" min="0" max="100" value={Math.round(musicVolume * 100)} className="w-28 accent-maroon" onChange={(event) => {
+                  const volume = Number(event.target.value) / 100;
+                  setMusicVolume(volume);
+                  musicRef.current?.setVolume(volume);
+                }} />
+              </div>
               {quiz && (
                 <Button type="button" variant="outline" onClick={() => runnerRef.current?.skipQuestion()}>
                   Skip question
@@ -461,7 +434,6 @@ function DisplayPage() {
           )}
         </section>
       )}
-      {musicUrl && <audio ref={audioRef} src={musicUrl} loop preload="auto" />}
     </main>
   );
 }
