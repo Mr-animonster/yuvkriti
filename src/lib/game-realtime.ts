@@ -1,4 +1,4 @@
-import type { GameStateMessage, JumpMessage, PartnerRole } from "@/lib/love-story-types";
+import type { AnswerMessage, GameStateMessage, JumpMessage, PartnerRole, PromptMessage } from "@/lib/love-story-types";
 
 export const GAME_STATE_INTERVAL_MS = 200;
 
@@ -89,4 +89,37 @@ export function isGameStateMessage(value: unknown): value is GameStateMessage {
   }
 
   return true;
+}
+
+export function isPromptMessage(value: unknown): value is PromptMessage {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const message = value as Record<string, unknown>;
+  const options = message["options"];
+  return (
+    message["type"] === "prompt" &&
+    typeof message["questionId"] === "string" &&
+    typeof message["text"] === "string" &&
+    Array.isArray(options) &&
+    options.every((option) => typeof option === "string") &&
+    typeof message["deadline"] === "number"
+  );
+}
+
+export function isAnswerMessage(value: unknown): value is AnswerMessage {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const message = value as Record<string, unknown>;
+  const optionIndex = message["optionIndex"];
+  return (
+    message["type"] === "answer" &&
+    (message["role"] === "bride" || message["role"] === "groom") &&
+    typeof message["questionId"] === "string" &&
+    (optionIndex === null || (typeof optionIndex === "number" && Number.isInteger(optionIndex))) &&
+    (message["playerId"] === undefined || typeof message["playerId"] === "string")
+  );
+}
+
+/** Only the phone currently holding the role in presence may answer for it. */
+export function isAnswerFromRoleHolder(message: AnswerMessage, presence: Record<string, unknown>) {
+  const winner = findRoleClaimWinner(presence, message.role);
+  return winner !== null && message.playerId !== undefined && winner.playerId === message.playerId;
 }

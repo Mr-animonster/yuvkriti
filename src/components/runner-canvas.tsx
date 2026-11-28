@@ -18,6 +18,7 @@ import { getPublicMediaUrl } from "@/lib/game-config";
 import type { WeddingSoundEffect } from "@/lib/wedding-audio";
 import { drawWeddingObstacle, drawComicBubble, drawFunnyCollectible } from "@/components/wedding-track-art";
 import { obstacleKind } from "@/lib/wedding-obstacles";
+import { QUESTION_TIME_MS, type QuizState } from "@/lib/runner-engine";
 import { FINALE_FOREVER_MS, FINALE_SEQUENCE_MS, START_COUNTDOWN_MS, finaleStageAt } from "@/lib/runner-engine";
 
 const PLAYER_X = 310;
@@ -32,6 +33,41 @@ export interface RunnerCanvasHandle {
   resume: () => void;
   skipToNextMilestone: () => void;
   restart: () => void;
+  answer: (role: PartnerRole, questionId: string, optionIndex: number | null) => boolean;
+  skipQuestion: () => void;
+}
+
+export interface QuizView {
+  questionId: string;
+  text: string;
+  options: string[];
+  correctIndex: number | null;
+  revealLine: string;
+  isFinalRound: boolean;
+  phase: QuizState["phase"];
+  remainingMs: number;
+  answers: QuizState["answers"];
+  result: QuizState["result"];
+  milestone: QuizState["milestone"];
+}
+
+function quizViewOf(simulation: RunnerSimulation): QuizView | null {
+  const quiz = simulation.state.quiz;
+  const question = simulation.currentQuestion;
+  if (!quiz || !question) return null;
+  return {
+    questionId: question.id,
+    text: question.text,
+    options: question.options,
+    correctIndex: question.correctIndex,
+    revealLine: question.revealLine,
+    isFinalRound: quiz.questionIndex >= simulation.milestones.length || quiz.photoShown,
+    phase: quiz.phase,
+    remainingMs: quiz.phase === "asking" ? Math.max(0, QUESTION_TIME_MS - quiz.elapsedMs) : 0,
+    answers: { ...quiz.answers },
+    result: quiz.result,
+    milestone: quiz.milestone,
+  };
 }
 
 interface RunnerCanvasProps {
@@ -43,6 +79,7 @@ interface RunnerCanvasProps {
   onHeartsRefilled: (message: string) => void;
   onSoundEffect: (effect: WeddingSoundEffect) => void;
   onFinale: () => void;
+  onQuiz?: (quiz: QuizView | null) => void;
 }
 
 interface CanvasPalette {
@@ -1395,7 +1432,7 @@ function drawFinale(
 }
 
 export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(function RunnerCanvas(
-  { roomCode, config, practiceBots, onState, onMilestone, onHeartsRefilled, onSoundEffect, onFinale },
+  { roomCode, config, practiceBots, onState, onMilestone, onHeartsRefilled, onSoundEffect, onFinale, onQuiz },
   ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1405,12 +1442,12 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
   const finaleSentRef = useRef(false);
   const finaleStartedAtRef = useRef<number | null>(null);
   const heartsCollectedRef = useRef(0);
-  const callbackRefs = useRef({ onState, onMilestone, onHeartsRefilled, onSoundEffect, onFinale });
+  const callbackRefs = useRef({ onState, onMilestone, onHeartsRefilled, onSoundEffect, onFinale, onQuiz });
   const botRef = useRef(practiceBots);
 
   useEffect(() => {
-    callbackRefs.current = { onState, onMilestone, onHeartsRefilled, onSoundEffect, onFinale };
-  }, [onFinale, onHeartsRefilled, onMilestone, onSoundEffect, onState]);
+    callbackRefs.current = { onState, onMilestone, onHeartsRefilled, onSoundEffect, onFinale, onQuiz };
+  }, [onFinale, onHeartsRefilled, onMilestone, onSoundEffect, onState, onQuiz]);
 
   useEffect(() => {
     botRef.current = practiceBots;
@@ -1420,6 +1457,8 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
     ref,
     () => ({
       jump: (role) => simulationRef.current?.jump(role),
+      answer: (role, questionId, optionIndex) => simulationRef.current?.answer(role, questionId, optionIndex) ?? false,
+      skipQuestion: () => simulationRef.current?.skipQuestion(),
       pause: () => {
         const simulation = simulationRef.current;
         if (!simulation) return;
@@ -1485,6 +1524,7 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
     let fpsFrames = 0;
     let reduceEffects = false;
     let finaleBurstDone = false;
+    let lastQuizSignature = "";
 
     const loop = (time: number) => {
       const delta = lastFrame === 0 ? 0 : Math.min(time - lastFrame, 50);
@@ -1514,7 +1554,7 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
 
       simulation.practiceBots = botRef.current;
       const events = countingDown
-        ? { milestone: null, heartsRefilled: null, finale: false, heartCollected: false, flowerCollected: false, dholCollected: false, stumbled: false, blessing: false, cleared: false }
+        ? { milestone: null, heartsRefilled: null, finale: false, heartCollected: false, flowerCollected: false, dholCollected: false, stumbled: false, blessing: false, cleared: false, question: null, quizResult: null }
         : simulation.update(delta);
       if (countingDown) {
         simulation.state.bride.jumpRemainingMs = 0;
@@ -1523,6 +1563,19 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
       if (events.milestone) {
         spawnConfetti(particles, RUNNER_LOGICAL_WIDTH / 2, RUNNER_LOGICAL_HEIGHT / 2, reduceEffects ? 34 : 90, palette);
         callbackRefs.current.onMilestone(events.milestone);
+      }
+      if (events.question) callbackRefs.current.onSoundEffect("milestone");
+      if (events.quizResult?.outcome === "both") {
+        spawnConfetti(particles, RUNNER_LOGICAL_WIDTH / 2, RUNNER_LOGICAL_HEIGHT / 2, reduceEffects ? 40 : 110, palette);
+        callbackRefs.current.onSoundEffect("milestone");
+      }
+      const quiz = simulation.state.quiz;
+      const quizSignature = quiz
+        ? `${quiz.questionIndex}|${quiz.phase}|${String(quiz.answers.bride)}|${String(quiz.answers.groom)}|${Math.ceil((QUESTION_TIME_MS - quiz.elapsedMs) / 250)}`
+        : "";
+      if (quizSignature !== lastQuizSignature) {
+        lastQuizSignature = quizSignature;
+        callbackRefs.current.onQuiz?.(quizViewOf(simulation));
       }
       if (events.heartsRefilled) callbackRefs.current.onHeartsRefilled(events.heartsRefilled);
       if (events.heartCollected || events.flowerCollected || events.dholCollected) callbackRefs.current.onSoundEffect("collect");

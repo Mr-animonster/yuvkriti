@@ -4,12 +4,18 @@ import type {
   MilestoneDraft,
   PartnerRole,
 } from "@/lib/love-story-types";
+import { COUPLE_QUESTIONS, type CoupleQuestion } from "@/lib/couple-questions";
 import { obstacleKind, obstacleHitLine, type WeddingObstacleKind } from "@/lib/wedding-obstacles";
 
 export const RUNNER_LOGICAL_WIDTH = 1920;
 export const RUNNER_LOGICAL_HEIGHT = 1080;
 export const RUNNER_LANE_HEIGHT = RUNNER_LOGICAL_HEIGHT / 2;
-export const TARGET_GAME_DURATION_MS = 90_000;
+export const TARGET_GAME_DURATION_MS = 105_000;
+export const QUESTION_TIME_MS = 12_000;
+export const QUIZ_REVEAL_MS = 3_000;
+export const QUIZ_PHOTO_MS = 3_500;
+/** Typical time one question takes (answering, reveal, photo), used to budget the run. */
+export const QUESTION_ESTIMATE_MS = 9_400;
 export const START_COUNTDOWN_MS = 3_000;
 export const MILESTONE_HOLD_MS = 3_000;
 export const OBSTACLES_PER_LANE = 10;
@@ -50,8 +56,44 @@ export const FINALE_SEQUENCE_MS = 15_000;
 export const FINALE_FOREVER_MS = FINALE_SEQUENCE_MS;
 
 /** Running time left after countdown, milestone holds, the Fufa beat and the finale fit a ~90s game. */
-export function getRunDurationMs(milestoneCount: number) {
-  return Math.max(35_000, TARGET_GAME_DURATION_MS - START_COUNTDOWN_MS - Math.max(0, milestoneCount) * MILESTONE_HOLD_MS - FUFA_BEAT_MS - FINALE_SEQUENCE_MS);
+export function getRunDurationMs(milestoneCount: number, questionCount = COUPLE_QUESTIONS.length) {
+  const gates = Math.max(0, milestoneCount);
+  const questions = Math.max(0, questionCount);
+  const photoOnlyGates = Math.max(0, gates - questions);
+  return Math.max(
+    30_000,
+    TARGET_GAME_DURATION_MS - START_COUNTDOWN_MS - FUFA_BEAT_MS - FINALE_SEQUENCE_MS - questions * QUESTION_ESTIMATE_MS - photoOnlyGates * MILESTONE_HOLD_MS,
+  );
+}
+
+export type QuizAnswer = number | "pass" | null;
+export type QuizOutcome = "both" | "one" | "none";
+export interface QuizResult { outcome: QuizOutcome; hearts: number; score: number }
+
+/** Both right (or matching on an opinion question) = +3 hearts/+300; one right = +1/+100; else nothing. */
+export function scoreCoupleAnswers(question: CoupleQuestion, answers: Record<PartnerRole, QuizAnswer>): QuizResult {
+  const { bride, groom } = answers;
+  if (question.correctIndex === null) {
+    const match = typeof bride === "number" && bride === groom;
+    return match ? { outcome: "both", hearts: 3, score: 300 } : { outcome: "none", hearts: 0, score: 0 };
+  }
+  const correct = [bride, groom].filter((answer) => answer === question.correctIndex).length;
+  if (correct === 2) return { outcome: "both", hearts: 3, score: 300 };
+  if (correct === 1) return { outcome: "one", hearts: 1, score: 100 };
+  return { outcome: "none", hearts: 0, score: 0 };
+}
+
+export interface QuizState {
+  queue: number[];
+  questionIndex: number;
+  phase: "asking" | "reveal" | "photo";
+  elapsedMs: number;
+  answers: Record<PartnerRole, QuizAnswer>;
+  result: QuizResult | null;
+  /** Milestone photo shown after the gate's own question; null for the Final Round. */
+  milestone: MilestoneDraft | null;
+  photoShown: boolean;
+  atGate: boolean;
 }
 /** @deprecated kept for the default 4-milestone run; use getRunDurationMs. */
 export const TARGET_RUN_DURATION_MS = getRunDurationMs(4);
@@ -94,6 +136,8 @@ export interface RunnerWorldState {
   groom: RunnerLaneState;
   gateProgress: number[];
   track: TrackItem[];
+  quiz: QuizState | null;
+  finalRoundDone: boolean;
   fufa: { phase: "pending" | "angry" | "blessing" | "grumble" | "done"; elapsedMs: number; jumps: Record<PartnerRole, number | null>; rewardPending: boolean };
 }
 
@@ -107,6 +151,8 @@ export interface RunnerFrameEvents {
   stumbled: boolean;
   blessing: boolean;
   cleared: boolean;
+  question: QuizState | null;
+  quizResult: QuizResult | null;
 }
 
 export function seedFromRoomCode(roomCode: string): number {
@@ -232,14 +278,16 @@ export class RunnerSimulation {
   readonly track: TrackItem[];
   readonly milestones: MilestoneDraft[];
   readonly runDurationMs: number;
+  readonly questions: CoupleQuestion[];
   practiceBots: boolean;
   private random: () => number;
 
-  constructor(roomCode: string, config: GameConfigDraft, practiceBots = false) {
+  constructor(roomCode: string, config: GameConfigDraft, practiceBots = false, questions: CoupleQuestion[] = COUPLE_QUESTIONS) {
     const seed = seedFromRoomCode(roomCode);
     this.random = seededRandom(seed ^ 0xa5a5a5a5);
     this.milestones = config.milestones;
-    this.runDurationMs = getRunDurationMs(config.milestones.length);
+    this.questions = questions;
+    this.runDurationMs = getRunDurationMs(config.milestones.length, questions.length);
     this.track = createTrack(seed, config.milestones.length, config.obstacleLabels);
     this.practiceBots = practiceBots;
     this.state = {
@@ -259,6 +307,8 @@ export class RunnerSimulation {
         (_, index) => ((index + 1) / (config.milestones.length + 1)) * 100,
       ),
       track: this.track,
+      quiz: null,
+      finalRoundDone: false,
       fufa: { phase: "pending", elapsedMs: 0, jumps: { bride: null, groom: null }, rewardPending: false },
     };
   }
@@ -301,10 +351,16 @@ export class RunnerSimulation {
     this.state.currentMilestone = null;
     this.state.bride = createLane();
     this.state.groom = createLane();
+    this.state.quiz = null;
+    this.state.finalRoundDone = false;
     this.state.fufa = { phase: "pending", elapsedMs: 0, jumps: { bride: null, groom: null }, rewardPending: false };
   }
 
   skipToNextMilestone() {
+    if (this.state.quiz) {
+      this.skipQuestion();
+      return;
+    }
     if (this.state.gatePopupRemainingMs > 0) {
       this.state.status = "playing";
       this.state.gatePopupRemainingMs = 1;
@@ -326,6 +382,93 @@ export class RunnerSimulation {
     this.state.currentMilestone = this.milestones[this.state.gateIndex]?.title ?? null;
   }
 
+  get currentQuestion(): CoupleQuestion | null {
+    const quiz = this.state.quiz;
+    return quiz ? (this.questions[quiz.questionIndex] ?? null) : null;
+  }
+
+  /** Records a lock-in (or pass when optionIndex is null). Returns false when ignored. */
+  answer(role: PartnerRole, questionId: string, optionIndex: number | null) {
+    const quiz = this.state.quiz;
+    const question = this.currentQuestion;
+    if (!quiz || !question || quiz.phase !== "asking" || question.id !== questionId || quiz.answers[role] !== null) return false;
+    if (optionIndex !== null && (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= question.options.length)) return false;
+    quiz.answers[role] = optionIndex === null ? "pass" : optionIndex;
+    return true;
+  }
+
+  /** Host control: close answers now, or move past the reveal/photo. */
+  skipQuestion() {
+    const quiz = this.state.quiz;
+    if (!quiz) return;
+    if (quiz.phase === "asking") quiz.elapsedMs = QUESTION_TIME_MS;
+    else this.advanceQuiz();
+  }
+
+  private startQuiz(queue: number[], milestone: MilestoneDraft | null, atGate: boolean, events: RunnerFrameEvents) {
+    const [first] = queue;
+    if (first === undefined) return;
+    this.state.quiz = { queue, questionIndex: first, phase: "asking", elapsedMs: 0, answers: { bride: null, groom: null }, result: null, milestone, photoShown: false, atGate };
+    events.question = this.state.quiz;
+  }
+
+  private advanceQuiz(events?: RunnerFrameEvents) {
+    const quiz = this.state.quiz;
+    if (!quiz) return;
+    if (quiz.phase === "reveal" && quiz.milestone && !quiz.photoShown) {
+      quiz.phase = "photo";
+      quiz.photoShown = true;
+      quiz.elapsedMs = 0;
+      return;
+    }
+    quiz.queue.shift();
+    const next = quiz.queue[0];
+    if (next !== undefined) {
+      Object.assign(quiz, { questionIndex: next, phase: "asking", elapsedMs: 0, answers: { bride: null, groom: null }, result: null });
+      if (events) events.question = quiz;
+      return;
+    }
+    this.state.quiz = null;
+    if (quiz.atGate) {
+      this.state.gateIndex += 1;
+      this.state.currentMilestone = null;
+      this.state.bride.gateStopped = false;
+      this.state.groom.gateStopped = false;
+    } else this.state.finalRoundDone = true;
+  }
+
+  private updateQuiz(delta: number, events: RunnerFrameEvents) {
+    const quiz = this.state.quiz;
+    const question = this.currentQuestion;
+    if (!quiz) return;
+    for (const lane of [this.state.bride, this.state.groom]) lane.animationTimeMs += delta;
+    if (!question) {
+      this.advanceQuiz(events);
+      return;
+    }
+    quiz.elapsedMs += delta;
+    if (quiz.phase === "asking") {
+      if (this.practiceBots) {
+        const botPick = question.correctIndex ?? 0;
+        if (quiz.elapsedMs >= 1_200) this.answer("bride", question.id, botPick);
+        if (quiz.elapsedMs >= 1_500) this.answer("groom", question.id, botPick);
+      }
+      const bothIn = quiz.answers.bride !== null && quiz.answers.groom !== null;
+      if (bothIn || quiz.elapsedMs >= QUESTION_TIME_MS) {
+        // Anyone who has not answered is skipped, so the game never stalls.
+        if (quiz.answers.bride === null) quiz.answers.bride = "pass";
+        if (quiz.answers.groom === null) quiz.answers.groom = "pass";
+        quiz.result = scoreCoupleAnswers(question, quiz.answers);
+        this.state.hearts += quiz.result.hearts;
+        this.state.score += quiz.result.score;
+        quiz.phase = "reveal";
+        quiz.elapsedMs = 0;
+        events.quizResult = quiz.result;
+      }
+    } else if (quiz.phase === "reveal" && quiz.elapsedMs >= QUIZ_REVEAL_MS) this.advanceQuiz(events);
+    else if (quiz.phase === "photo" && quiz.elapsedMs >= QUIZ_PHOTO_MS) this.advanceQuiz(events);
+  }
+
   update(deltaMs: number): RunnerFrameEvents {
     const events: RunnerFrameEvents = {
       milestone: null,
@@ -337,6 +480,8 @@ export class RunnerSimulation {
       stumbled: false,
       blessing: false,
       cleared: false,
+      question: null,
+      quizResult: null,
     };
     if (this.state.status !== "playing") return events;
 
@@ -345,8 +490,12 @@ export class RunnerSimulation {
       lane.hitReactionRemainingMs = Math.max(0, lane.hitReactionRemainingMs - delta);
       if (lane.hitReactionRemainingMs === 0) lane.hitReaction = null;
     }
+    if (this.state.quiz) {
+      this.updateQuiz(delta, events);
+      return events;
+    }
     const fufa = this.state.fufa;
-    if (fufa.phase === "pending" && Math.min(this.state.bride.progress, this.state.groom.progress) >= FUFA_PROGRESS && this.state.gatePopupRemainingMs === 0) {
+    if (fufa.phase === "pending" && Math.min(this.state.bride.progress, this.state.groom.progress) >= FUFA_PROGRESS && this.state.gatePopupRemainingMs === 0 && !this.state.bride.gateStopped) {
       fufa.phase = "angry";
     }
     if (fufa.phase !== "pending" && fufa.phase !== "done") {
@@ -476,8 +625,25 @@ export class RunnerSimulation {
     const milestone = this.milestones[this.state.gateIndex];
     if (milestone && this.state.bride.gateStopped && this.state.groom.gateStopped) {
       this.state.currentMilestone = milestone.title;
-      this.state.gatePopupRemainingMs = MILESTONE_HOLD_MS;
-      events.milestone = milestone;
+      const gate = this.state.gateIndex;
+      const isLastGate = gate === this.milestones.length - 1;
+      const queue = gate < this.questions.length
+        ? Array.from({ length: isLastGate ? this.questions.length - gate : 1 }, (_, i) => gate + i)
+        : [];
+      if (queue.length > 0) this.startQuiz(queue, milestone, true, events);
+      else {
+        this.state.gatePopupRemainingMs = MILESTONE_HOLD_MS;
+        events.milestone = milestone;
+      }
+    } else if (
+      this.state.gateIndex >= this.milestones.length &&
+      this.state.bride.progress >= 100 &&
+      this.state.groom.progress >= 100 &&
+      this.milestones.length === 0 &&
+      !this.state.finalRoundDone &&
+      this.questions.length > 0
+    ) {
+      this.startQuiz(this.questions.map((_, i) => i), null, false, events);
     } else if (
       this.state.gateIndex >= this.milestones.length &&
       this.state.bride.progress >= 100 &&
@@ -499,6 +665,7 @@ export class RunnerSimulation {
       hearts: this.state.hearts,
       positionPercent: Number(positionPercent.toFixed(2)),
       currentMilestone: this.state.currentMilestone,
+      activeQuestionId: this.state.quiz?.phase === "asking" ? (this.currentQuestion?.id ?? null) : null,
       lanePositions: {
         bride: Number(this.state.bride.progress.toFixed(2)),
         groom: Number(this.state.groom.progress.toFixed(2)),

@@ -79,6 +79,26 @@ export interface GameStateMessage {
   gateWaiting?: Record<PartnerRole, boolean>;
   /** Set by the display during the finale so controllers stay in sync. */
   finaleStage?: "celebration" | "playAgain";
+  /** The couple question currently open for answers, if any. */
+  activeQuestionId?: string | null;
+}
+
+export interface PromptMessage {
+  type: "prompt";
+  questionId: string;
+  text: string;
+  options: string[];
+  /** Display clock time (ms since epoch) when answers close. */
+  deadline: number;
+}
+
+export interface AnswerMessage {
+  type: "answer";
+  role: PartnerRole;
+  questionId: string;
+  /** null means the player passed. */
+  optionIndex: number | null;
+  playerId?: string;
 }
 
 export type LoveStoryRealtimeEvent =
@@ -86,4 +106,6 @@ export type LoveStoryRealtimeEvent =
   | { type: "player_input"; input: PlayerInput }
   | { type: "partner_presence"; sessionId: string; role: PartnerRole; connected: boolean }
   | JumpMessage
-  | GameStateMessage;
+  | GameStateMessage
+  | PromptMessage
+  | AnswerMessage;

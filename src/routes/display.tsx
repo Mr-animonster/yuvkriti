@@ -3,7 +3,8 @@ import { Award, Flower2, Sparkles } from "lucide-react";
 import { createFileRoute } from "@tanstack/react-router";
 import { QRCodeSVG } from "qrcode.react";
 
-import { RunnerCanvas, type RunnerCanvasHandle } from "@/components/runner-canvas";
+import { RunnerCanvas, type QuizView, type RunnerCanvasHandle } from "@/components/runner-canvas";
+import { QuizOverlay } from "@/components/quiz-overlay";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
@@ -12,6 +13,8 @@ import {
   canStartGame,
   findRoleClaimWinner,
   getRoomTopic,
+  isAnswerFromRoleHolder,
+  isAnswerMessage,
   isJumpMessage,
 } from "@/lib/game-realtime";
 import type { GameConfigDraft, GameStateMessage, MilestoneDraft, PartnerRole } from "@/lib/love-story-types";
@@ -70,6 +73,29 @@ function DisplayPage() {
   const [activeMilestone, setActiveMilestone] = useState<MilestoneDraft | null>(null);
   const [heartMessage, setHeartMessage] = useState("");
   const [, setLastJump] = useState<PartnerRole | null>(null);
+  const [quiz, setQuiz] = useState<QuizView | null>(null);
+  const [singleDevice, setSingleDevice] = useState(false);
+  const quizRef = useRef<QuizView | null>(null);
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const promptSentForRef = useRef<string | null>(null);
+
+  const sendPrompt = useCallback((view: QuizView) => {
+    void channelRef.current?.send({
+      type: "broadcast",
+      event: "prompt",
+      payload: { type: "prompt", questionId: view.questionId, text: view.text, options: view.options, deadline: Date.now() + view.remainingMs },
+    });
+  }, []);
+
+  const handleQuiz = useCallback((view: QuizView | null) => {
+    quizRef.current = view;
+    setQuiz(view);
+    if (view?.phase === "asking" && promptSentForRef.current !== view.questionId) {
+      promptSentForRef.current = view.questionId;
+      sendPrompt(view);
+    }
+    if (!view) promptSentForRef.current = null;
+  }, [sendPrompt]);
 
   useEffect(() => {
     const savedRoomCode = window.sessionStorage.getItem("love-story-runner-display-room");
@@ -100,9 +126,13 @@ function DisplayPage() {
       config: { presence: { key: `display-${roomCode}` }, broadcast: { self: false } },
     });
 
+    channelRef.current = channel;
     channel.on("presence", { event: "sync" }, () => {
       if (!active) return;
       const presence = channel.presenceState();
+      // A phone that rejoins mid-question gets the open prompt again.
+      const openQuiz = quizRef.current;
+      if (openQuiz?.phase === "asking") sendPrompt(openQuiz);
       setPlayers({
         bride: findRoleClaimWinner(presence, "bride") !== null,
         groom: findRoleClaimWinner(presence, "groom") !== null,
@@ -112,6 +142,11 @@ function DisplayPage() {
       if (!active || !isJumpMessage(payload)) return;
       setLastJump(payload.role);
       if (stateRef.current.status === "playing") runnerRef.current?.jump(payload.role);
+    });
+    channel.on("broadcast", { event: "answer" }, ({ payload }) => {
+      if (!active || !isAnswerMessage(payload)) return;
+      if (!isAnswerFromRoleHolder(payload, channel.presenceState())) return;
+      runnerRef.current?.answer(payload.role, payload.questionId, payload.optionIndex);
     });
     channel.subscribe((status) => {
       if (!active) return;
@@ -137,8 +172,17 @@ function DisplayPage() {
       if (broadcastTimer !== null) window.clearInterval(broadcastTimer);
       void channel.untrack();
       void supabase.removeChannel(channel);
+      channelRef.current = null;
     };
-  }, [roomCode]);
+  }, [roomCode, sendPrompt]);
+
+  // A partner whose phone is disconnected is skipped so the question never stalls.
+  useEffect(() => {
+    if (!quiz || quiz.phase !== "asking" || practiceBots || singleDevice) return;
+    for (const role of ["bride", "groom"] as const) {
+      if (!players[role] && quiz.answers[role] === null) runnerRef.current?.answer(role, quiz.questionId, null);
+    }
+  }, [players, practiceBots, quiz, singleDevice]);
 
   const setGameStateFromEngine = useCallback((next: GameStateMessage) => {
     stateRef.current = next;
@@ -225,9 +269,11 @@ function DisplayPage() {
     setHostPanelOpen(false);
     setActiveMilestone(null);
     setPracticeBots(false);
+    setSingleDevice(false);
+    handleQuiz(null);
     stateRef.current = INITIAL_GAME_STATE;
     setGameState(INITIAL_GAME_STATE);
-  }, [stopMusicFade]);
+  }, [handleQuiz, stopMusicFade]);
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -240,10 +286,11 @@ function DisplayPage() {
     };
   }, [stopMusicFade]);
 
-  function startGame(withBots = false) {
-    if (!withBots && !canStartGame(players.bride, players.groom, hostOverride)) return;
+  function startGame(withBots = false, onThisDevice = false) {
+    if (!withBots && !onThisDevice && !canStartGame(players.bride, players.groom, hostOverride)) return;
     beginSound();
     setPracticeBots(withBots);
+    setSingleDevice(onThisDevice);
     const next = { ...stateRef.current, status: "playing" as const };
     stateRef.current = next;
     setGameState(next);
@@ -318,6 +365,9 @@ function DisplayPage() {
                   <Award aria-hidden="true" />
                   Practice with bots
                 </Button>
+                <Button type="button" variant="outline" size="lg" onClick={() => startGame(false, true)} className="min-h-12 w-full sm:col-span-2">
+                  Play on this device
+                </Button>
               </div>
               <p className="mt-2 text-xs text-muted-foreground">
                 {connection === "connected" ? "Room is live" : "Connecting to the room…"}
@@ -337,7 +387,27 @@ function DisplayPage() {
             onHeartsRefilled={handleHeartsRefilled}
             onSoundEffect={playMilestoneChime}
             onFinale={handleFinale}
+            onQuiz={handleQuiz}
           />
+          {singleDevice && !quiz && gameState.status !== "complete" && (
+            <div
+              className="absolute inset-0 z-10 touch-none select-none"
+              aria-label="Tap the left half for the bride, the right half for the groom"
+              onPointerDown={(event) => {
+                const box = event.currentTarget.getBoundingClientRect();
+                runnerRef.current?.jump(event.clientX - box.left < box.width / 2 ? "bride" : "groom");
+              }}
+            />
+          )}
+          {quiz && (
+            <QuizOverlay
+              quiz={quiz}
+              brideName={config.brideName || "Prakriti"}
+              groomName={config.groomName || "Yuvraj"}
+              singleDevice={singleDevice}
+              onAnswer={(role, optionIndex) => runnerRef.current?.answer(role, quiz.questionId, optionIndex)}
+            />
+          )}
           {heartMessage && (
             <div role="status" className="absolute left-1/2 top-1/2 z-10 w-[min(82%,34rem)] -translate-x-1/2 -translate-y-1/2 rounded-md border border-wedding-gold bg-card px-6 py-4 text-center font-display text-2xl font-semibold text-maroon shadow-lg sm:text-3xl">
               {heartMessage}
@@ -371,6 +441,11 @@ function DisplayPage() {
           {hostPanelOpen && (
             <div className="absolute right-3 bottom-3 z-40 flex flex-col gap-2 rounded-md border border-wedding-gold bg-card/95 p-3 text-left shadow-lg">
               <p className="text-xs font-semibold uppercase text-muted-foreground">Host</p>
+              {quiz && (
+                <Button type="button" variant="outline" onClick={() => runnerRef.current?.skipQuestion()}>
+                  Skip question
+                </Button>
+              )}
               {gameState.status === "complete" ? (
                 <Button type="button" onClick={playAgain}>
                   <Sparkles aria-hidden="true" />

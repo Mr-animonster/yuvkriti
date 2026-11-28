@@ -134,7 +134,7 @@ describe("wedding runner engine", () => {
 
   it("pauses, skips to a shared milestone gate, and restarts cleanly", () => {
     const config = createSampleGameConfig();
-    const game = new RunnerSimulation("1842", config);
+    const game = new RunnerSimulation("1842", config, false, []);
 
     game.pause();
     expect(game.getGameState().status).toBe("paused");
@@ -178,7 +178,7 @@ describe("wedding runner engine", () => {
 
     expect(RUNNER_LOGICAL_WIDTH).toBe(1920);
     expect(RUNNER_LOGICAL_HEIGHT).toBe(1080);
-    expect(TARGET_RUN_DURATION_MS).toBe(55_000);
+    expect(TARGET_RUN_DURATION_MS).toBe(35_000);
     expect(game.getGameState().status).toBe("playing");
     expect(game.track.length).toBeGreaterThan(8);
   });
@@ -189,10 +189,10 @@ describe("wedding runner engine", () => {
     expect(finaleStageAt(15_000)).toBe("playAgain");
   });
 
-  it("computes run time from a 90-second game target with a 35-second floor", () => {
-    expect(getRunDurationMs(4)).toBe(55_000);
-    expect(getRunDurationMs(8)).toBe(43_000);
-    expect(getRunDurationMs(20)).toBe(35_000);
+  it("computes run time from a 105-second game target with a 30-second floor", () => {
+    expect(getRunDurationMs(4, 5)).toBe(35_000);
+    expect(getRunDurationMs(4, 0)).toBe(70_000);
+    expect(getRunDurationMs(8, 5)).toBe(30_000);
   });
 
   it("places exactly 10 obstacles per lane, first at 5%, at least 3.6% apart, clear of gates and Fufa", () => {
@@ -210,7 +210,7 @@ describe("wedding runner engine", () => {
     }
   });
 
-  it("lets bots clear every obstacle, shows one within 4s of GO, and finishes in 85-95s", () => {
+  it("lets bots clear every obstacle, shows one within 4s of GO, and finishes in about 1:45 with questions", () => {
     for (const room of ["1842", "9301", "0007"]) {
       const game = new RunnerSimulation(room, createSampleGameConfig(), true);
       let ms = 0;
@@ -225,8 +225,8 @@ describe("wedding runner engine", () => {
       expect(firstObstacleSeenAt).not.toBeNull();
       expect(firstObstacleSeenAt!).toBeLessThan(4_000);
       const total = START_COUNTDOWN_MS + ms + FINALE_SEQUENCE_MS;
-      expect(total).toBeGreaterThanOrEqual(85_000);
-      expect(total).toBeLessThanOrEqual(95_000);
+      expect(total).toBeGreaterThanOrEqual(90_000);
+      expect(total).toBeLessThanOrEqual(115_000);
     }
   });
 
@@ -245,13 +245,13 @@ describe("wedding runner engine", () => {
     return { game, hit, outcome: game.state.bride.itemOutcomes.get("test-obstacle")?.result };
   }
 
-  it.each([0.6, 1.0, 1.5])("clears an obstacle when the jump starts %s% ahead", (distance) => {
+  it.each([0.8, 1.2, 1.8])("clears an obstacle when the jump starts %s% ahead", (distance) => {
     const { hit, outcome } = jumpGame(distance);
     expect(hit).toBe(false);
     expect(outcome).toBe("cleared");
   });
 
-  it.each([0.2, 2.5])("hits an obstacle when the jump starts %s% ahead", (distance) => {
+  it.each([0.2, 3.5])("hits an obstacle when the jump starts %s% ahead", (distance) => {
     const { hit, outcome } = jumpGame(distance);
     expect(hit).toBe(true);
     expect(outcome).toBe("hit");

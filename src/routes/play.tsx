@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type TouchEvent } from "react";
-import { ArrowUp, Heart, Smartphone } from "lucide-react";
+import { ArrowUp, Check, Heart, Smartphone } from "lucide-react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
 import { Button } from "@/components/ui/button";
@@ -7,8 +7,8 @@ import { Input } from "@/components/ui/input";
 import { WeddingPageHeader } from "@/components/wedding-page-header";
 import { supabase } from "@/integrations/supabase/client";
 import { createSampleGameConfig, draftFromGameConfig } from "@/lib/game-config";
-import { findRoleClaimWinner, getRoomTopic, isGameStateMessage } from "@/lib/game-realtime";
-import type { GameConfigDraft, GameStateMessage, PartnerRole } from "@/lib/love-story-types";
+import { findRoleClaimWinner, getRoomTopic, isGameStateMessage, isPromptMessage } from "@/lib/game-realtime";
+import type { GameConfigDraft, GameStateMessage, PartnerRole, PromptMessage } from "@/lib/love-story-types";
 
 type PresenceStatus = "connecting" | "connected" | "role_taken" | "disconnected" | "error";
 type SignalQuality = "connecting" | "good" | "fair" | "poor" | "offline";
@@ -139,6 +139,8 @@ function ControllerRoom({ roomCode, role }: { roomCode: string; role: PartnerRol
   const [gameState, setGameState] = useState<GameStateMessage>(WAITING_STATE);
   const [config, setConfig] = useState<GameConfigDraft>(() => createSampleGameConfig());
   const [pressed, setPressed] = useState(false);
+  const [prompt, setPrompt] = useState<PromptMessage | null>(null);
+  const [lockedIn, setLockedIn] = useState<{ questionId: string; optionIndex: number | null } | null>(null);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const lastStateAt = useRef(0);
   const pressTimer = useRef<number | null>(null);
@@ -148,7 +150,9 @@ function ControllerRoom({ roomCode, role }: { roomCode: string; role: PartnerRol
   const lanePosition = gameState.lanePositions?.[role] ?? gameState.positionPercent;
   const waitingForPartner = Boolean(gameState.gateWaiting?.[role] && !gameState.gateWaiting?.[otherRole]);
   const waitingForOwnGate = Boolean(gameState.gateWaiting?.[role]);
-  const canJump = presenceStatus === "connected" && gameState.status === "playing" && !waitingForOwnGate;
+  const activePrompt = prompt && gameState.activeQuestionId === prompt.questionId ? prompt : null;
+  const myLock = activePrompt && lockedIn?.questionId === activePrompt.questionId ? lockedIn : null;
+  const canJump = !activePrompt && presenceStatus === "connected" && gameState.status === "playing" && !waitingForOwnGate;
 
   useEffect(() => {
     const key = "love-story-runner-controller-id";
@@ -278,6 +282,9 @@ function ControllerRoom({ roomCode, role }: { roomCode: string; role: PartnerRol
       }
       setGameState(payload);
     });
+    channel.on("broadcast", { event: "prompt" }, ({ payload }) => {
+      if (active && isPromptMessage(payload)) setPrompt(payload);
+    });
     channel.subscribe((status) => {
       if (!active) return;
       if (status === "SUBSCRIBED") {
@@ -324,6 +331,17 @@ function ControllerRoom({ roomCode, role }: { roomCode: string; role: PartnerRol
       type: "broadcast",
       event: "jump",
       payload: { type: "jump", role, timestamp: Date.now() },
+    });
+  }
+
+  function sendAnswer(optionIndex: number | null) {
+    if (!activePrompt || myLock || presenceStatus !== "connected") return;
+    setLockedIn({ questionId: activePrompt.questionId, optionIndex });
+    if (typeof navigator.vibrate === "function") navigator.vibrate(24);
+    void channelRef.current?.send({
+      type: "broadcast",
+      event: "answer",
+      payload: { type: "answer", role, questionId: activePrompt.questionId, optionIndex, playerId: deviceId },
     });
   }
 
@@ -389,6 +407,37 @@ function ControllerRoom({ roomCode, role }: { roomCode: string; role: PartnerRol
           ))}
         </div>
 
+        {activePrompt ? (
+          <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto py-2 select-none">
+            <p className="text-center font-display text-2xl font-semibold leading-tight">{activePrompt.text}</p>
+            {myLock ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+                <Check aria-hidden="true" className="size-20 animate-[quiz-tick_0.4s_ease-out] rounded-full bg-emerald-600 p-3 text-white" />
+                <p className="font-display text-3xl font-semibold">
+                  {myLock.optionIndex === null ? "Passed" : `Locked in: ${activePrompt.options[myLock.optionIndex] ?? ""}`}
+                </p>
+                <p className="text-sm text-muted-foreground">Look at the big screen for the reveal!</p>
+              </div>
+            ) : (
+              <>
+                {activePrompt.options.map((option, index) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onTouchStart={(event) => { event.preventDefault(); sendAnswer(index); }}
+                    onClick={() => sendAnswer(index)}
+                    className={`min-h-16 w-full flex-1 touch-manipulation rounded-md border-4 border-wedding-gold px-4 text-2xl font-bold text-cream shadow-md active:scale-95 ${role === "bride" ? "bg-bride-red" : "bg-maroon"}`}
+                  >
+                    {option}
+                  </button>
+                ))}
+                <button type="button" onClick={() => sendAnswer(null)} className="mx-auto mt-1 px-4 py-2 text-sm font-semibold text-muted-foreground underline">
+                  Pass
+                </button>
+              </>
+            )}
+          </div>
+        ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center py-1">
           <Button
             type="button"
@@ -404,6 +453,7 @@ function ControllerRoom({ roomCode, role }: { roomCode: string; role: PartnerRol
             <span className="max-w-[80%] text-center font-sans text-sm font-semibold sm:text-base">{statusMessage}</span>
           </Button>
         </div>
+        )}
 
         <section className="shrink-0 rounded-md border border-border bg-card px-3 py-3" aria-label="Live game status">
           <div className="mb-2 flex items-center justify-between gap-3">
