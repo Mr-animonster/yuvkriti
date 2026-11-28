@@ -14,6 +14,9 @@ import {
   FUFA_BEAT_MS,
   finaleStageAt,
   getRunDurationMs,
+  isTrackItemVisible,
+  BONK_MS,
+  ITEM_TRAIL_PERCENT,
   FINALE_SEQUENCE_MS,
   START_COUNTDOWN_MS,
 } from "@/lib/runner-engine";
@@ -158,12 +161,13 @@ describe("wedding runner engine", () => {
 
   it("gives a collected Dhol exactly three seconds of extra speed", () => {
     const game = new RunnerSimulation("1842", createSampleGameConfig());
-    game.track.push({ id: "test-dhol", progress: 0.01, kind: "dhol", label: "Dhol Boost" });
+    game.track.push({ id: "test-dhol", progress: 0.3, kind: "dhol", label: "Dhol Boost" });
 
     game.jump("bride");
-    const events = game.update(16);
+    let collected = false;
+    for (let i = 0; i < 40 && !collected; i += 1) collected = game.update(16).dholCollected;
 
-    expect(events.dholCollected).toBe(true);
+    expect(collected).toBe(true);
     expect(game.state.boostRemainingMs).toBe(DHOL_BOOST_DURATION_MS);
     expect(game.state.score).toBe(200);
   });
@@ -224,5 +228,57 @@ describe("wedding runner engine", () => {
       expect(total).toBeGreaterThanOrEqual(85_000);
       expect(total).toBeLessThanOrEqual(95_000);
     }
+  });
+
+  function jumpGame(distance: number) {
+    const config = createSampleGameConfig();
+    config.milestones = [];
+    const game = new RunnerSimulation("1842", config);
+    game.track.length = 0;
+    game.state.bride.progress = 40;
+    game.state.groom.progress = 40;
+    game.track.push({ id: "test-obstacle", progress: 40 + distance, kind: "obstacle", label: "Angry Fufa", cartoon: 0 });
+    game.state.groom.processedItemIds.add("test-obstacle");
+    game.jump("bride");
+    let hit = false;
+    for (let i = 0; i < 120; i += 1) hit = game.update(16).stumbled || hit;
+    return { game, hit, outcome: game.state.bride.itemOutcomes.get("test-obstacle")?.result };
+  }
+
+  it.each([0.6, 1.0, 1.5])("clears an obstacle when the jump starts %s% ahead", (distance) => {
+    const { hit, outcome } = jumpGame(distance);
+    expect(hit).toBe(false);
+    expect(outcome).toBe("cleared");
+  });
+
+  it.each([0.2, 2.5])("hits an obstacle when the jump starts %s% ahead", (distance) => {
+    const { hit, outcome } = jumpGame(distance);
+    expect(hit).toBe(true);
+    expect(outcome).toBe("hit");
+  });
+
+  it("keeps a cleared obstacle visible until it is 200px behind the character", () => {
+    const { game } = jumpGame(1.0);
+    const lane = game.state.bride;
+    const item = game.track[0]!;
+    lane.progress = item.progress + ITEM_TRAIL_PERCENT - 0.01;
+    expect(isTrackItemVisible(lane, item)).toBe(true);
+    lane.progress = item.progress + ITEM_TRAIL_PERCENT + 0.01;
+    expect(isTrackItemVisible(lane, item)).toBe(false);
+  });
+
+  it("removes a hit obstacle after the bonk animation", () => {
+    const config = createSampleGameConfig();
+    config.milestones = [];
+    const game = new RunnerSimulation("1842", config);
+    game.track.length = 0;
+    game.track.push({ id: "bonk", progress: 0.1, kind: "obstacle", label: "Angry Fufa", cartoon: 0 });
+    game.update(16);
+    const lane = game.state.bride;
+    const item = game.track[0]!;
+    expect(lane.itemOutcomes.get("bonk")?.result).toBe("hit");
+    expect(isTrackItemVisible(lane, item)).toBe(true);
+    advance(game, BONK_MS);
+    expect(isTrackItemVisible(lane, item)).toBe(false);
   });
 });

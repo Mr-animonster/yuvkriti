@@ -13,8 +13,30 @@ export const TARGET_GAME_DURATION_MS = 90_000;
 export const START_COUNTDOWN_MS = 3_000;
 export const MILESTONE_HOLD_MS = 3_000;
 export const OBSTACLES_PER_LANE = 10;
-export const JUMP_DURATION_MS = 1_450;
-export const FORGIVING_HITBOX_PERCENT = 1.1;
+export const JUMP_DURATION_MS = 1_200;
+/** Half-width of the body overlap zone, about 55px each side of the character at a 9% view distance. */
+export const HIT_ZONE_PERCENT = 0.33;
+export const CLEAR_BONUS = 25;
+export const BONK_MS = 400;
+export const COLLECT_POP_MS = 250;
+/** About 200px behind the character at a 9% view distance. */
+export const ITEM_TRAIL_PERCENT = 1.2;
+
+export type ItemOutcome = "hit" | "cleared" | "collected" | "missed";
+
+export function isAirborne(lane: Pick<RunnerLaneState, "jumpRemainingMs">) {
+  if (lane.jumpRemainingMs <= 0) return false;
+  const jumpProgress = 1 - lane.jumpRemainingMs / JUMP_DURATION_MS;
+  return jumpProgress >= 0.1 && jumpProgress <= 0.9;
+}
+
+/** Whether a track item should still be drawn for this lane. */
+export function isTrackItemVisible(lane: RunnerLaneState, item: TrackItem) {
+  const outcome = lane.itemOutcomes.get(item.id);
+  if (outcome?.result === "hit" && lane.animationTimeMs - outcome.atMs >= BONK_MS) return false;
+  if (outcome?.result === "collected" && lane.animationTimeMs - outcome.atMs >= COLLECT_POP_MS) return false;
+  return lane.progress - item.progress <= ITEM_TRAIL_PERCENT;
+}
 export const DHOL_BOOST_DURATION_MS = 3_000;
 
 export type TrackItemKind = "obstacle" | "heart" | "flower" | "dhol" | "laddoo" | "petals" | "ring";
@@ -53,6 +75,7 @@ export interface RunnerLaneState {
   animationTimeMs: number;
   gateStopped: boolean;
   processedItemIds: Set<string>;
+  itemOutcomes: Map<string, { result: ItemOutcome; atMs: number }>;
   hitReaction: string | null;
   hitReactionRemainingMs: number;
 }
@@ -83,6 +106,7 @@ export interface RunnerFrameEvents {
   dholCollected: boolean;
   stumbled: boolean;
   blessing: boolean;
+  cleared: boolean;
 }
 
 export function seedFromRoomCode(roomCode: string): number {
@@ -168,6 +192,7 @@ function createLane(): RunnerLaneState {
     animationTimeMs: 0,
     gateStopped: false,
     processedItemIds: new Set(),
+    itemOutcomes: new Map(),
     hitReaction: null,
     hitReactionRemainingMs: 0,
   };
@@ -311,6 +336,7 @@ export class RunnerSimulation {
       dholCollected: false,
       stumbled: false,
       blessing: false,
+      cleared: false,
     };
     if (this.state.status !== "playing") return events;
 
@@ -373,7 +399,7 @@ export class RunnerSimulation {
         lane.stumbleRemainingMs === 0 &&
         obstacleAhead &&
         obstacleAhead.progress - lane.progress > 0 &&
-        obstacleAhead.progress - lane.progress <= 2.1
+        obstacleAhead.progress - lane.progress <= 1.1
       ) {
         lane.jumpRemainingMs = JUMP_DURATION_MS;
       }
@@ -385,31 +411,48 @@ export class RunnerSimulation {
       lane.jumpRemainingMs = Math.max(0, lane.jumpRemainingMs - delta);
       lane.progress = Math.min(100, lane.progress + runSpeed * delta * speedFactor);
 
+      const airborne = isAirborne(lane);
       for (const item of this.track) {
-        if (
-          lane.processedItemIds.has(item.id) ||
-          lane.progress < item.progress - FORGIVING_HITBOX_PERCENT ||
-          previousProgress > item.progress + FORGIVING_HITBOX_PERCENT
-        ) {
+        if (lane.processedItemIds.has(item.id)) continue;
+        const crossed = previousProgress < item.progress - HIT_ZONE_PERCENT && lane.progress > item.progress + HIT_ZONE_PERCENT;
+        const inZone = Math.abs(item.progress - lane.progress) <= HIT_ZONE_PERCENT || crossed;
+        const resolve = (result: ItemOutcome) => {
+          lane.processedItemIds.add(item.id);
+          lane.itemOutcomes.set(item.id, { result, atMs: lane.animationTimeMs });
+        };
+
+        if (inZone) {
+          if (item.kind === "obstacle") {
+            if (!airborne) {
+              resolve("hit");
+              lane.stumbleRemainingMs = 900;
+              this.state.hearts -= 1;
+              lane.hitReaction = obstacleHitLine(item.cartoon ?? obstacleKind(item.label, 0));
+              lane.hitReactionRemainingMs = HIT_REACTION_MS;
+              events.stumbled = true;
+            } else if (crossed) {
+              resolve("cleared");
+              this.state.score += CLEAR_BONUS;
+              events.cleared = true;
+            }
+          } else if (airborne) {
+            resolve("collected");
+            this.state.score += item.kind === "heart" ? 150 : item.kind === "dhol" ? 200 : item.kind === "ring" ? 250 : 100;
+            if (item.kind === "heart") events.heartCollected = true;
+            else if (item.kind === "dhol") {
+              this.state.boostRemainingMs = DHOL_BOOST_DURATION_MS;
+              events.dholCollected = true;
+            } else events.flowerCollected = true;
+          } else if (crossed) resolve("missed");
           continue;
         }
 
-        lane.processedItemIds.add(item.id);
-        if (item.kind === "obstacle") {
-          if (lane.jumpRemainingMs === 0) {
-            lane.stumbleRemainingMs = 900;
-            this.state.hearts -= 1;
-            lane.hitReaction = obstacleHitLine(item.cartoon ?? obstacleKind(item.label, 0));
-            lane.hitReactionRemainingMs = HIT_REACTION_MS;
-            events.stumbled = true;
-          }
-        } else if (lane.jumpRemainingMs > 0) {
-          this.state.score += item.kind === "heart" ? 150 : item.kind === "dhol" ? 200 : item.kind === "ring" ? 250 : 100;
-          if (item.kind === "heart") events.heartCollected = true;
-          else if (item.kind === "dhol") {
-            this.state.boostRemainingMs = DHOL_BOOST_DURATION_MS;
-            events.dholCollected = true;
-          } else events.flowerCollected = true;
+        if (lane.progress > item.progress + HIT_ZONE_PERCENT && previousProgress <= item.progress + HIT_ZONE_PERCENT) {
+          if (item.kind === "obstacle") {
+            resolve("cleared");
+            this.state.score += CLEAR_BONUS;
+            events.cleared = true;
+          } else resolve("missed");
         }
       }
 

@@ -5,6 +5,9 @@ import mandapBackground from "@/assets/wedding-mandap-finale.png";
 import type { GameConfigDraft, GameStateMessage, PartnerRole } from "@/lib/love-story-types";
 import {
   JUMP_DURATION_MS,
+  isTrackItemVisible,
+  BONK_MS,
+  COLLECT_POP_MS,
   RunnerSimulation,
   RUNNER_LANE_HEIGHT,
   RUNNER_LOGICAL_HEIGHT,
@@ -303,22 +306,61 @@ function drawTrackItems(
   laneTop: number,
   laneProgress: number,
   items: RunnerSimulation["track"],
-  processed: Set<string>,
+  lane: RunnerSimulation["state"]["bride"],
   palette: CanvasPalette,
   time: number,
 ) {
   for (const item of items) {
-    if (processed.has(item.id)) continue;
+    if (!isTrackItemVisible(lane, item)) continue;
     const distance = item.progress - laneProgress;
-    if (distance < -1 || distance > VIEW_DISTANCE) continue;
+    if (distance > VIEW_DISTANCE) continue;
     const x = PLAYER_X + (distance / VIEW_DISTANCE) * (RUNNER_LOGICAL_WIDTH - PLAYER_X - 110);
+    const outcome = lane.itemOutcomes.get(item.id);
+    const since = outcome ? lane.animationTimeMs - outcome.atMs : 0;
+
+    if (outcome?.result === "collected") {
+      // Pop with sparkles at the character, then gone.
+      const p = Math.min(1, since / COLLECT_POP_MS);
+      context.save();
+      context.globalAlpha = 1 - p;
+      context.fillStyle = palette.gold;
+      for (let i = 0; i < 8; i += 1) {
+        const angle = (i / 8) * Math.PI * 2;
+        context.beginPath();
+        context.arc(PLAYER_X + Math.cos(angle) * (18 + p * 46), laneTop + 362 + Math.sin(angle) * (18 + p * 46), 5 * (1 - p) + 2, 0, Math.PI * 2);
+        context.fill();
+      }
+      context.restore();
+      continue;
+    }
 
     if (item.kind === "obstacle") {
-      drawWeddingObstacle(context, item.cartoon ?? obstacleKind(item.label, 0), x, laneTop + GROUND_OFFSET, time, palette, 0.88);
+      const groundY = laneTop + GROUND_OFFSET;
+      context.save();
+      if (outcome?.result === "hit") {
+        // Bonk: topple over and fade out.
+        const p = Math.min(1, since / BONK_MS);
+        context.globalAlpha = 1 - p;
+        context.translate(x, groundY);
+        context.rotate(p * 1.35);
+        context.translate(-x, -groundY);
+      }
+      drawWeddingObstacle(context, item.cartoon ?? obstacleKind(item.label, 0), x, groundY, time, palette, 0.88);
       context.fillStyle = palette.maroon;
       context.font = '700 16px "DM Sans", sans-serif';
       context.textAlign = "center";
       context.fillText(item.label, x, laneTop + GROUND_OFFSET + 32, 200);
+      context.restore();
+      if (outcome?.result === "cleared" && since < 700) {
+        const p = since / 700;
+        context.save();
+        context.globalAlpha = 1 - p;
+        context.fillStyle = palette.gold;
+        context.font = '700 26px "DM Sans", sans-serif';
+        context.textAlign = "center";
+        context.fillText("nice! +25", PLAYER_X + 40, laneTop + 250 - p * 40);
+        context.restore();
+      }
     } else if (item.kind === "heart") {
       drawHeart(context, x, laneTop + 363, 22, palette.brideRed);
       context.beginPath();
@@ -994,7 +1036,7 @@ function drawFrame(
       const mandapX = PLAYER_X + approach * (RUNNER_LOGICAL_WIDTH - PLAYER_X - 110);
       drawMandap(context, mandapX, groundY, palette);
     }
-    drawTrackItems(context, laneTop, lane.progress, simulation.track, lane.processedItemIds, palette, lane.animationTimeMs);
+    drawTrackItems(context, laneTop, lane.progress, simulation.track, lane, palette, lane.animationTimeMs);
     if (boosted) drawSpeedEffects(context, laneTop, lane.animationTimeMs, palette);
     drawCharacter(
       context,
@@ -1472,7 +1514,7 @@ export const RunnerCanvas = forwardRef<RunnerCanvasHandle, RunnerCanvasProps>(fu
 
       simulation.practiceBots = botRef.current;
       const events = countingDown
-        ? { milestone: null, heartsRefilled: null, finale: false, heartCollected: false, flowerCollected: false, dholCollected: false, stumbled: false, blessing: false }
+        ? { milestone: null, heartsRefilled: null, finale: false, heartCollected: false, flowerCollected: false, dholCollected: false, stumbled: false, blessing: false, cleared: false }
         : simulation.update(delta);
       if (countingDown) {
         simulation.state.bride.jumpRemainingMs = 0;
