@@ -13,6 +13,9 @@ import {
   HIT_REACTION_MS,
   FUFA_BEAT_MS,
   finaleStageAt,
+  getRunDurationMs,
+  FINALE_SEQUENCE_MS,
+  START_COUNTDOWN_MS,
 } from "@/lib/runner-engine";
 
 describe("wedding runner engine", () => {
@@ -61,7 +64,7 @@ describe("wedding runner engine", () => {
     expect(game.state.groom.progress).toBe(60);
     expect(game.track.length).toBeGreaterThan(8);
     advance(game, FUFA_BEAT_MS);
-    expect(FUFA_BEAT_MS).toBe(6000);
+    expect(FUFA_BEAT_MS).toBe(5000);
     expect(game.state.fufa.phase).toBe("done");
     game.update(50);
     expect(game.state.fufa.phase).toBe("done");
@@ -171,14 +174,55 @@ describe("wedding runner engine", () => {
 
     expect(RUNNER_LOGICAL_WIDTH).toBe(1920);
     expect(RUNNER_LOGICAL_HEIGHT).toBe(1080);
-    expect(TARGET_RUN_DURATION_MS).toBe(150_000);
+    expect(TARGET_RUN_DURATION_MS).toBe(55_000);
     expect(game.getGameState().status).toBe("playing");
     expect(game.track.length).toBeGreaterThan(8);
   });
 
   it("keeps controllers on Finale! until the Forever card, then asks Play again?", () => {
     expect(finaleStageAt(0)).toBe("celebration");
-    expect(finaleStageAt(29_999)).toBe("celebration");
-    expect(finaleStageAt(30_000)).toBe("playAgain");
+    expect(finaleStageAt(14_999)).toBe("celebration");
+    expect(finaleStageAt(15_000)).toBe("playAgain");
+  });
+
+  it("computes run time from a 90-second game target with a 35-second floor", () => {
+    expect(getRunDurationMs(4)).toBe(55_000);
+    expect(getRunDurationMs(8)).toBe(43_000);
+    expect(getRunDurationMs(20)).toBe(35_000);
+  });
+
+  it("places exactly 10 obstacles per lane, first at 5%, at least 3.6% apart, clear of gates and Fufa", () => {
+    for (const room of ["1842", "9301", "0007", "5555", "2468"]) {
+      for (const count of [4, 6, 8]) {
+        const track = createTrack(seedFromRoomCode(room), count, createSampleGameConfig().obstacleLabels);
+        const obstacles = track.filter((item) => item.kind === "obstacle").map((item) => item.progress);
+        expect(obstacles).toHaveLength(10);
+        expect(obstacles[0]).toBe(5);
+        obstacles.slice(1).forEach((value, i) => expect(value - (obstacles[i] ?? 0)).toBeGreaterThanOrEqual(3.59));
+        const zones = [...Array.from({ length: count }, (_, i) => ((i + 1) / (count + 1)) * 100), 60];
+        track.forEach((item) => zones.forEach((zone) => expect(Math.abs(item.progress - zone)).toBeGreaterThanOrEqual(2.5)));
+        expect(track.some((item) => item.kind !== "obstacle")).toBe(true);
+      }
+    }
+  });
+
+  it("lets bots clear every obstacle, shows one within 4s of GO, and finishes in 85-95s", () => {
+    for (const room of ["1842", "9301", "0007"]) {
+      const game = new RunnerSimulation(room, createSampleGameConfig(), true);
+      let ms = 0;
+      let firstObstacleSeenAt: number | null = null;
+      const firstObstacle = game.track.find((item) => item.kind === "obstacle")!;
+      while (game.state.status === "playing" && ms < 200_000) {
+        const events = game.update(16);
+        ms += 16;
+        expect(events.stumbled).toBe(false);
+        if (firstObstacleSeenAt === null && game.state.bride.processedItemIds.has(firstObstacle.id)) firstObstacleSeenAt = ms;
+      }
+      expect(firstObstacleSeenAt).not.toBeNull();
+      expect(firstObstacleSeenAt!).toBeLessThan(4_000);
+      const total = START_COUNTDOWN_MS + ms + FINALE_SEQUENCE_MS;
+      expect(total).toBeGreaterThanOrEqual(85_000);
+      expect(total).toBeLessThanOrEqual(95_000);
+    }
   });
 });

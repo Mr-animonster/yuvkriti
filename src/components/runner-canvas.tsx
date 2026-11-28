@@ -9,19 +9,18 @@ import {
   RUNNER_LANE_HEIGHT,
   RUNNER_LOGICAL_HEIGHT,
   RUNNER_LOGICAL_WIDTH,
-  TARGET_RUN_DURATION_MS,
+  getRunDurationMs,
 } from "@/lib/runner-engine";
 import { getPublicMediaUrl } from "@/lib/game-config";
 import type { WeddingSoundEffect } from "@/lib/wedding-audio";
 import { drawWeddingObstacle, drawComicBubble, drawFunnyCollectible } from "@/components/wedding-track-art";
 import { obstacleKind } from "@/lib/wedding-obstacles";
-import { FINALE_FOREVER_MS, finaleStageAt } from "@/lib/runner-engine";
+import { FINALE_FOREVER_MS, FINALE_SEQUENCE_MS, START_COUNTDOWN_MS, finaleStageAt } from "@/lib/runner-engine";
 
 const PLAYER_X = 310;
 const GROUND_OFFSET = 435;
 const VIEW_DISTANCE = 9;
 const CHARACTER_SCALE = 0.56;
-const START_COUNTDOWN_MS = 3_000;
 const TOP_BAR_HEIGHT = 78;
 
 export interface RunnerCanvasHandle {
@@ -842,7 +841,7 @@ function drawTopBar(
   drawMiniHead(context, groomPhoto, "groom", right - (right - centre) * (state.groom.progress / 100), lineY, palette);
 
   const averageProgress = (state.bride.progress + state.groom.progress) / 2;
-  const secondsLeft = ((100 - averageProgress) / 100) * (TARGET_RUN_DURATION_MS / 1_000);
+  const secondsLeft = ((100 - averageProgress) / 100) * (getRunDurationMs(state.gateProgress.length) / 1_000);
   context.fillStyle = palette.cream;
   context.font = '600 16px "DM Sans", sans-serif';
   context.fillText(averageProgress >= 99.9 ? "Welcome to the Mandap" : `Mandap in ${formatCountdown(secondsLeft)}`, centre, 62);
@@ -1134,12 +1133,14 @@ function drawFinale(
   config: GameConfigDraft,
   palette: CanvasPalette,
   assets: FinaleAssets,
-  t: number,
+  rawT: number,
   deltaMs: number,
   particles: ConfettiPiece[],
   reducedEffects: boolean,
   heartsCollected: number,
 ) {
+  // Choreography was authored for 20s; compress it into the shorter finale.
+  const t = rawT * (20_000 / FINALE_SEQUENCE_MS);
   const state = simulation.state;
   const W = RUNNER_LOGICAL_WIDTH;
   const H = RUNNER_LOGICAL_HEIGHT;
@@ -1324,8 +1325,8 @@ function drawFinale(
   drawParticles(context, particles, deltaMs);
 
   // 6: gentle closing card. Stays on screen until the host chooses Play again.
-  if (t >= FINALE_FOREVER_MS) {
-    const a = ease((t - FINALE_FOREVER_MS) / 2_000);
+  if (rawT >= FINALE_FOREVER_MS) {
+    const a = ease((rawT - FINALE_FOREVER_MS) / 2_000);
     context.save();
     context.globalAlpha = a * 0.55;
     context.fillStyle = palette.maroon;

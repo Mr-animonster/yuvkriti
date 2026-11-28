@@ -9,20 +9,30 @@ import { obstacleKind, obstacleHitLine, type WeddingObstacleKind } from "@/lib/w
 export const RUNNER_LOGICAL_WIDTH = 1920;
 export const RUNNER_LOGICAL_HEIGHT = 1080;
 export const RUNNER_LANE_HEIGHT = RUNNER_LOGICAL_HEIGHT / 2;
-export const TARGET_RUN_DURATION_MS = 150_000;
-export const MILESTONE_HOLD_MS = 4_000;
+export const TARGET_GAME_DURATION_MS = 90_000;
+export const START_COUNTDOWN_MS = 3_000;
+export const MILESTONE_HOLD_MS = 3_000;
+export const OBSTACLES_PER_LANE = 10;
 export const JUMP_DURATION_MS = 1_450;
 export const FORGIVING_HITBOX_PERCENT = 1.1;
 export const DHOL_BOOST_DURATION_MS = 3_000;
 
 export type TrackItemKind = "obstacle" | "heart" | "flower" | "dhol" | "laddoo" | "petals" | "ring";
 export const FUFA_PROGRESS = 60;
-export const FUFA_BEAT_MS = 6_000;
+export const FUFA_BEAT_MS = 5_000;
+export const FUFA_GRUMBLE_MS = 3_500;
 export const FUFA_JUMP_WINDOW_MS = 600;
 export const HIT_REACTION_MS = 1_500;
 /** Celebration sequence length, then the "Forever begins here" card follows ~10s later. */
-export const FINALE_SEQUENCE_MS = 20_000;
-export const FINALE_FOREVER_MS = 30_000;
+export const FINALE_SEQUENCE_MS = 15_000;
+export const FINALE_FOREVER_MS = FINALE_SEQUENCE_MS;
+
+/** Running time left after countdown, milestone holds, the Fufa beat and the finale fit a ~90s game. */
+export function getRunDurationMs(milestoneCount: number) {
+  return Math.max(35_000, TARGET_GAME_DURATION_MS - START_COUNTDOWN_MS - Math.max(0, milestoneCount) * MILESTONE_HOLD_MS - FUFA_BEAT_MS - FINALE_SEQUENCE_MS);
+}
+/** @deprecated kept for the default 4-milestone run; use getRunDurationMs. */
+export const TARGET_RUN_DURATION_MS = getRunDurationMs(4);
 
 export function finaleStageAt(elapsedMs: number): "celebration" | "playAgain" {
   return elapsedMs >= FINALE_FOREVER_MS ? "playAgain" : "celebration";
@@ -106,17 +116,36 @@ export function createTrack(
     { length: safeMilestoneCount },
     (_, index) => ((index + 1) / (safeMilestoneCount + 1)) * 100,
   );
+  const clearZones = [...gateProgress, FUFA_PROGRESS];
+  const blocked = (value: number) => clearZones.some((zone) => Math.abs(zone - value) < 2.5);
+  const obstacleAt: number[] = [];
+  const first = 5;
+  const last = 94;
+  const step = (last - first) / (OBSTACLES_PER_LANE - 1);
+  for (let slot = 0; slot < OBSTACLES_PER_LANE; slot += 1) {
+    let value = slot === 0 ? first : first + slot * step + (random() - 0.5) * 2.4;
+    for (let tries = 0; tries < 8 && blocked(value); tries += 1) {
+      const zone = clearZones.find((candidate) => Math.abs(candidate - value) < 2.5) ?? value;
+      value = value >= zone ? zone + 2.6 : zone - 2.6;
+    }
+    const previous = obstacleAt[obstacleAt.length - 1];
+    if (previous !== undefined) value = Math.max(value, previous + 3.6);
+    obstacleAt.push(Math.min(97, value));
+  }
+
+  const placements: { progress: number; obstacle: boolean }[] = obstacleAt.map((value) => ({ progress: value, obstacle: true }));
+  for (let gap = 0; gap < obstacleAt.length - 1; gap += 1) {
+    const a = obstacleAt[gap] ?? 0;
+    const b = obstacleAt[gap + 1] ?? 0;
+    const mid = a + (b - a) * (0.4 + random() * 0.2);
+    if (random() < 0.6 && mid - a >= 3.6 && b - mid >= 3.6 && !blocked(mid)) placements.push({ progress: mid, obstacle: false });
+  }
+  placements.sort((x, y) => x.progress - y.progress);
+
   const items: TrackItem[] = [];
-  let progress = 5;
-  let index = 0;
-
-  while (progress < 96) {
-    progress += 4.5 + random() * 4;
-    if (progress >= 96) break;
-    if (gateProgress.some((gate) => Math.abs(gate - progress) < 2.5)) continue;
-
+  placements.forEach((placement, index) => {
     const roll = random();
-    const kind: TrackItemKind = roll < 0.58 ? "obstacle" : roll < 0.68 ? "heart" : roll < 0.76 ? "flower" : roll < 0.83 ? "laddoo" : roll < 0.89 ? "petals" : roll < 0.94 ? "ring" : "dhol";
+    const kind: TrackItemKind = placement.obstacle ? "obstacle" : roll < 0.3 ? "heart" : roll < 0.5 ? "flower" : roll < 0.65 ? "laddoo" : roll < 0.78 ? "petals" : roll < 0.9 ? "ring" : "dhol";
     const label =
       kind === "obstacle"
         ? (labels[Math.floor(random() * labels.length)] ?? labels[0] ?? "Wedding-day twist")
@@ -124,11 +153,9 @@ export function createTrack(
           ? "Love heart"
           : kind === "dhol"
             ? "Dhol Boost"
-             : kind === "laddoo" ? "Shaadi laddoo" : kind === "petals" ? "Rose petals" : kind === "ring" ? "Ring box" : "Good-luck flower";
-
-    items.push({ id: `track-item-${index}`, progress: Number(progress.toFixed(2)), kind, label, ...(kind === "obstacle" ? { cartoon: obstacleKind(label, index) } : {}) });
-    index += 1;
-  }
+            : kind === "laddoo" ? "Shaadi laddoo" : kind === "petals" ? "Rose petals" : kind === "ring" ? "Ring box" : "Good-luck flower";
+    items.push({ id: `track-item-${index}`, progress: Number(placement.progress.toFixed(2)), kind, label, ...(kind === "obstacle" ? { cartoon: obstacleKind(label, index) } : {}) });
+  });
 
   return items;
 }
@@ -164,12 +191,13 @@ function paceShape(progress: number) {
     : 1.15 - 0.33 * smoothStep((position - 0.5) * 2);
 }
 
-const PACE_NORMALIZER = Array.from({ length: 200 }, (_, index) => paceShape(index / 2)).reduce(
+// Harmonic mean, so the time to cover the course (not the average speed) matches the target.
+const PACE_NORMALIZER = 200 / Array.from({ length: 200 }, (_, index) => 1 / paceShape(index / 2 + 0.25)).reduce(
   (total, value) => total + value,
   0,
-) / 200;
+);
 
-/** Normalised around 1 so the changing pace still covers the course in about 150 seconds. */
+/** Normalised so the changing pace still covers the course in the computed run duration. */
 export function getRunPaceMultiplier(progress: number) {
   return paceShape(progress) / PACE_NORMALIZER;
 }
@@ -178,6 +206,7 @@ export class RunnerSimulation {
   readonly state: RunnerWorldState;
   readonly track: TrackItem[];
   readonly milestones: MilestoneDraft[];
+  readonly runDurationMs: number;
   practiceBots: boolean;
   private random: () => number;
 
@@ -185,6 +214,7 @@ export class RunnerSimulation {
     const seed = seedFromRoomCode(roomCode);
     this.random = seededRandom(seed ^ 0xa5a5a5a5);
     this.milestones = config.milestones;
+    this.runDurationMs = getRunDurationMs(config.milestones.length);
     this.track = createTrack(seed, config.milestones.length, config.obstacleLabels);
     this.practiceBots = practiceBots;
     this.state = {
@@ -303,7 +333,7 @@ export class RunnerSimulation {
         lane.animationTimeMs += delta;
         lane.jumpRemainingMs = Math.max(0, lane.jumpRemainingMs - delta);
       }
-      if (fufa.phase === "angry" && fufa.elapsedMs >= 4_000) fufa.phase = "grumble";
+      if (fufa.phase === "angry" && fufa.elapsedMs >= FUFA_GRUMBLE_MS) fufa.phase = "grumble";
       events.blessing = fufa.rewardPending;
       fufa.rewardPending = false;
       if (fufa.elapsedMs >= FUFA_BEAT_MS) fufa.phase = "done";
@@ -328,7 +358,7 @@ export class RunnerSimulation {
     this.state.boostRemainingMs = Math.max(0, this.state.boostRemainingMs - delta);
     const averageProgress = (this.state.bride.progress + this.state.groom.progress) / 2;
     const boostMultiplier = this.state.boostRemainingMs > 0 ? 1.28 : 1;
-    const runSpeed = (100 / TARGET_RUN_DURATION_MS) * getRunPaceMultiplier(averageProgress) * boostMultiplier;
+    const runSpeed = (100 / this.runDurationMs) * getRunPaceMultiplier(averageProgress) * boostMultiplier;
     for (const role of ["bride", "groom"] as const) {
       const lane = this.state[role];
       lane.animationTimeMs += delta;

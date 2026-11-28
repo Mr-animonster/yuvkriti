@@ -203,8 +203,8 @@ function DisplayPage() {
     const baseVolume = audio.volume;
     fadeTimerRef.current = window.setInterval(() => {
       const elapsed = Date.now() - startedAt;
-      if (elapsed < 3_000) audio.volume = Math.min(1, baseVolume + (1 - baseVolume) * (elapsed / 3_000));
-      else if (elapsed < 20_000) audio.volume = Math.max(0, Math.min(1, 1 - (elapsed - 12_000) / 8_000));
+      if (elapsed < 2_000) audio.volume = Math.min(1, baseVolume + (1 - baseVolume) * (elapsed / 2_000));
+      else if (elapsed < 15_000) audio.volume = Math.max(0, Math.min(1, 1 - (elapsed - 9_000) / 6_000));
       else {
         audio.volume = 0;
         audio.pause();
